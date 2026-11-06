@@ -138,7 +138,22 @@ func (s *Server) loginPost(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
 	user, err := s.st.UserByEmail(ctx, email)
-	if err != nil || !user.PasswordHash.Valid || !auth.VerifyPassword(user.PasswordHash.String, password) {
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			slog.Info("login failed", "email", email, "reason", "user not found")
+		} else {
+			slog.Error("login lookup user", "email", email, "err", err)
+		}
+		s.rn.render(w, http.StatusUnauthorized, "login", s.pageWithError(r, "登录", "邮箱或密码不正确"))
+		return
+	}
+	if !user.PasswordHash.Valid {
+		slog.Info("login failed", "email", email, "user_id", user.ID, "reason", "no password hash")
+		s.rn.render(w, http.StatusUnauthorized, "login", s.pageWithError(r, "登录", "邮箱或密码不正确"))
+		return
+	}
+	if !auth.VerifyPassword(user.PasswordHash.String, password) {
+		slog.Info("login failed", "email", email, "user_id", user.ID, "reason", "wrong password")
 		s.rn.render(w, http.StatusUnauthorized, "login", s.pageWithError(r, "登录", "邮箱或密码不正确"))
 		return
 	}
