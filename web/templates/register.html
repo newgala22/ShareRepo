@@ -1,0 +1,28 @@
+{{define "content"}}
+<section class="auth">
+  <h1>注册</h1>
+  <p class="muted">注册后可以管理自己创建的仓库和分享链接。访客查看代码不需要账号。</p>
+
+  <form class="form" method="post" action="/register">
+    <label class="field">
+      <span>邮箱</span>
+      <input type="email" name="email" autocomplete="email" required autofocus>
+      <small class="muted">当前阶段不做邮箱验证，注册后即可使用。</small>
+    </label>
+    <label class="field">
+      <span>密码</span>
+      <input type="password" name="password" autocomplete="new-password" required minlength="8" maxlength="128">
+    </label>
+    <label class="field">
+      <span>昵称（可选）</span>
+      <input type="text" name="name" maxlength="40" placeholder="显示在控制台里">
+    </label>
+    <button class="btn btn--block" type="submit">创建账号</button>
+  </form>
+
+  <div class="divider"><span>或</span></div>
+  <a class="btn btn--ghost btn--block" href="/auth/github">使用 GitHub 注册</a>
+
+  <p class="muted auth__foot">已有账号？<a href="/login">登录</a></p>
+</section>
+{{end}}

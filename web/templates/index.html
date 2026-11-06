@@ -1,0 +1,28 @@
+{{define "content"}}
+<section class="hero">
+  <h1>把私有仓库变成一条可撤销的链接</h1>
+  <p class="lead">
+    推送代码、浏览文件与 commit 历史，然后把只读链接和访问密码发给面试官。
+    到期或撤销后，链接立即失效。
+  </p>
+  <div class="hero__actions">
+    <a class="btn" href="/register">创建账号</a>
+    <a class="btn btn--ghost" href="/login">登录</a>
+  </div>
+</section>
+
+<section class="cards">
+  <div class="card">
+    <h2>Git push</h2>
+    <p class="muted">像 GitHub 一样用 <code>git push</code> 上传，不改变你现有的工作流。</p>
+  </div>
+  <div class="card">
+    <h2>只读浏览</h2>
+    <p class="muted">文件树、代码、commit 历史与 diff，面试官无需注册账号。</p>
+  </div>
+  <div class="card">
+    <h2>密码与有效期</h2>
+    <p class="muted">每条分享独立设置密码和到期时间，随时一键撤销。</p>
+  </div>
+</section>
+{{end}}

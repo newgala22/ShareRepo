@@ -1,0 +1,20 @@
+# 把 openhub.example.com 换成你的域名，并确保 DNS 的 A/AAAA 记录已指向本机。
+# Caddy 会自动申请和续期 Let's Encrypt 证书；80/443 端口需要对外可达。
+openhub.example.com {
+	encode zstd gzip
+
+	# 与后端的 512MB 上限保持一致；git push 走同一入口。
+	request_body {
+		max_size 512MB
+	}
+
+	reverse_proxy 127.0.0.1:8080 {
+		# git 智能 HTTP 需要及时刷出响应，避免缓冲导致 push/clone 卡住。
+		flush_interval -1
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+	}
+}

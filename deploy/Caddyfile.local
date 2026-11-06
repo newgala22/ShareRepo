@@ -1,0 +1,21 @@
+# 本机/无域名时的临时配置：只监听 80，纯 HTTP，反代到 127.0.0.1:8080。
+# 正式上线请改用 deploy/Caddyfile 里的域名配置，让 Caddy 自动签发证书。
+{
+	auto_https off
+}
+
+:80 {
+	encode zstd gzip
+
+	request_body {
+		max_size 512MB
+	}
+
+	reverse_proxy 127.0.0.1:8080 {
+		flush_interval -1
+	}
+
+	header {
+		-Server
+	}
+}

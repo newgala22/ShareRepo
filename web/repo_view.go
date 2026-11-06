@@ -1,0 +1,564 @@
+package web
+
+import (
+	"bytes"
+	"html/template"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/go-git/go-git/v5"
+	"github.com/go-git/go-git/v5/plumbing/object"
+	"github.com/microcosm-cc/bluemonday"
+	"github.com/yuin/goldmark"
+	"github.com/yuin/goldmark/extension"
+
+	"openhub/internal/gitread"
+	"openhub/internal/store"
+)
+
+var (
+	markdown    = goldmark.New(goldmark.WithExtensions(extension.GFM))
+	mdSanitizer = bluemonday.UGCPolicy()
+)
+
+const (
+	maxRenderSize = 1 << 20  // 1 MB for inline preview
+	maxRawSize    = 50 << 20 // 50 MB for raw download
+	commitPerPage = 25
+)
+
+type repoView struct {
+	BasePath      string
+	PushURL       string
+	RepoPath      string
+	DefaultBranch string
+	OwnerOnly     bool
+}
+
+type viewer struct {
+	Repo *store.Repo
+	View *repoView
+}
+
+type repoHeader struct {
+	Owner         string
+	OwnerLink     string
+	Name          string
+	BasePath      string
+	Ref           string
+	DefaultBranch string
+	Active        string
+}
+
+type crumb struct {
+	Name string
+	Link string
+}
+
+type treeEntryView struct {
+	Name  string
+	Link  string
+	IsDir bool
+}
+
+type fileViewData struct {
+	Lines    []string
+	Binary   bool
+	TooLarge bool
+	SizeText string
+	RawLink  string
+	BackLink string
+}
+
+type treePageData struct {
+	pageData
+	Header  repoHeader
+	Crumbs  []crumb
+	Entries []treeEntryView
+	File    *fileViewData
+	Readme  template.HTML
+	Empty   bool
+	IsOwner bool
+	PushURL string
+}
+
+type commitRow struct {
+	Subject string
+	Author  string
+	When    string
+	Short   string
+	Link    string
+}
+
+type commitsPageData struct {
+	pageData
+	Header   repoHeader
+	Commits  []commitRow
+	PrevLink string
+	NextLink string
+	Empty    bool
+}
+
+type diffLine struct {
+	Kind string
+	Text string
+}
+
+type commitPageData struct {
+	pageData
+	Header  repoHeader
+	Commit  commitRow
+	Message string
+	Diff    []diffLine
+	IsMerge bool
+}
+
+func (s *Server) repoLanding(w http.ResponseWriter, r *http.Request) {
+	v, ok := s.ownerView(w, r)
+	if !ok {
+		return
+	}
+	http.Redirect(w, r, v.View.treeLink(v.Repo.DefaultBranch, ""), http.StatusSeeOther)
+}
+
+func (s *Server) repoTree(w http.ResponseWriter, r *http.Request) {
+	v, ok := s.ownerView(w, r)
+	if !ok {
+		return
+	}
+	s.renderTree(w, r, v, true)
+}
+
+func (s *Server) renderTree(w http.ResponseWriter, r *http.Request, v *viewer, isOwner bool) {
+	repo, view := v.Repo, v.View
+	ref := r.PathValue("ref")
+	path := cleanRepoPath(r.URL.Query().Get("path"))
+
+	d := treePageData{
+		pageData: s.newPage(r, repo.Name),
+		Header:   view.header(repo, ref, "code"),
+		PushURL:  view.PushURL,
+		IsOwner:  isOwner,
+	}
+
+	gr, err := gitread.Open(view.RepoPath)
+	if err != nil {
+		slog.Error("open repo", "err", err)
+		s.notFound(w, r)
+		return
+	}
+	commit, err := gitread.ResolveCommit(gr, ref)
+	if err != nil {
+		// An empty repository has no commits yet.
+		d.Empty = true
+		s.rn.render(w, http.StatusOK, "tree", d)
+		return
+	}
+
+	entries, err := gitread.DirEntries(gr, commit, path)
+	if err == nil {
+		for _, e := range entries {
+			d.Entries = append(d.Entries, treeEntryView{
+				Name:  e.Name,
+				Link:  view.treeLink(ref, e.Path),
+				IsDir: e.IsDir,
+			})
+		}
+		d.Crumbs = buildCrumbs(repo, view, ref, path)
+		if path == "" {
+			if content, ok := readmeContent(gr, commit, entries); ok {
+				d.Readme = renderMarkdown(content)
+			}
+		}
+	} else {
+		content, ferr := gitread.ReadFile(gr, commit, path)
+		if ferr != nil {
+			s.notFound(w, r)
+			return
+		}
+		d.Crumbs = buildCrumbs(repo, view, ref, path)
+		d.File = buildFileView(content, baseName(path), view.treeLink(ref, parentPath(path)), view.rawLink(ref, path))
+	}
+
+	s.rn.render(w, http.StatusOK, "tree", d)
+}
+
+func (s *Server) repoRaw(w http.ResponseWriter, r *http.Request) {
+	v, ok := s.ownerView(w, r)
+	if !ok {
+		return
+	}
+	s.renderRaw(w, r, v)
+}
+
+func (s *Server) renderRaw(w http.ResponseWriter, r *http.Request, v *viewer) {
+	view := v.View
+	ref := r.PathValue("ref")
+	path := cleanRepoPath(r.URL.Query().Get("path"))
+	if path == "" {
+		s.notFound(w, r)
+		return
+	}
+
+	gr, err := gitread.Open(view.RepoPath)
+	if err != nil {
+		s.notFound(w, r)
+		return
+	}
+	commit, err := gitread.ResolveCommit(gr, ref)
+	if err != nil {
+		s.notFound(w, r)
+		return
+	}
+	content, err := gitread.ReadFile(gr, commit, path)
+	if err != nil {
+		s.notFound(w, r)
+		return
+	}
+	if len(content) > maxRawSize {
+		http.Error(w, "file too large", http.StatusRequestEntityTooLarge)
+		return
+	}
+
+	name := baseName(path)
+	if gitread.IsBinary(name, content) {
+		w.Header().Set("Content-Type", "application/octet-stream")
+	} else {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	}
+	w.Header().Set("Content-Disposition", "inline; filename=\""+name+"\"")
+	http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(content))
+}
+
+func (s *Server) repoCommits(w http.ResponseWriter, r *http.Request) {
+	v, ok := s.ownerView(w, r)
+	if !ok {
+		return
+	}
+	s.renderCommits(w, r, v)
+}
+
+func (s *Server) renderCommits(w http.ResponseWriter, r *http.Request, v *viewer) {
+	repo, view := v.Repo, v.View
+	ref := r.PathValue("ref")
+	page := parsePage(r.URL.Query().Get("page"))
+
+	d := commitsPageData{
+		pageData: s.newPage(r, repo.Name+" 提交"),
+		Header:   view.header(repo, ref, "commits"),
+	}
+
+	gr, err := gitread.Open(view.RepoPath)
+	if err != nil {
+		s.notFound(w, r)
+		return
+	}
+	commits, hasMore, err := gitread.Log(gr, ref, page, commitPerPage)
+	if err != nil {
+		d.Empty = true
+		s.rn.render(w, http.StatusOK, "commits", d)
+		return
+	}
+
+	for _, c := range commits {
+		d.Commits = append(d.Commits, commitRow{
+			Subject: c.Subject,
+			Author:  c.Author,
+			When:    c.When.Format("2006-01-02 15:04"),
+			Short:   c.Short,
+			Link:    view.commitLink(c.Hash),
+		})
+	}
+	if page > 0 {
+		d.PrevLink = view.commitsLink(ref, page-1)
+	}
+	if hasMore {
+		d.NextLink = view.commitsLink(ref, page+1)
+	}
+	s.rn.render(w, http.StatusOK, "commits", d)
+}
+
+func (s *Server) repoCommit(w http.ResponseWriter, r *http.Request) {
+	v, ok := s.ownerView(w, r)
+	if !ok {
+		return
+	}
+	s.renderCommit(w, r, v)
+}
+
+func (s *Server) renderCommit(w http.ResponseWriter, r *http.Request, v *viewer) {
+	repo, view := v.Repo, v.View
+	sha := r.PathValue("sha")
+
+	gr, err := gitread.Open(view.RepoPath)
+	if err != nil {
+		s.notFound(w, r)
+		return
+	}
+	commit, err := gitread.Commit(gr, sha)
+	if err != nil {
+		s.notFound(w, r)
+		return
+	}
+
+	d := commitPageData{
+		pageData: s.newPage(r, commit.Subject),
+		Header:   view.header(repo, "", "commits"),
+		Commit: commitRow{
+			Subject: commit.Subject,
+			Author:  commit.Author,
+			When:    commit.When.Format("2006-01-02 15:04"),
+			Short:   commit.Short,
+			Link:    view.commitLink(commit.Hash),
+		},
+		Message: commit.Message,
+		IsMerge: commit.IsMerge,
+	}
+	if !commit.IsMerge {
+		text, err := gitread.Diff(r.Context(), view.RepoPath, commit.Hash)
+		if err != nil {
+			slog.Error("commit diff", "err", err)
+			d.Err = "无法生成这次提交的 diff"
+		} else {
+			d.Diff = parseDiff(text)
+		}
+	}
+	s.rn.render(w, http.StatusOK, "commit", d)
+}
+
+func (s *Server) ownerView(w http.ResponseWriter, r *http.Request) (*viewer, bool) {
+	owner := r.PathValue("owner")
+	name := strings.TrimSuffix(r.PathValue("repo"), ".git")
+
+	repo, err := s.st.RepoByOwnerAndName(r.Context(), owner, name)
+	if err != nil {
+		s.notFound(w, r)
+		return nil, false
+	}
+	cu := s.requireUser(w, r)
+	if cu == nil {
+		return nil, false
+	}
+	if repo.OwnerID != cu.User.ID {
+		s.notFound(w, r)
+		return nil, false
+	}
+
+	base := "/" + url.PathEscape(repo.OwnerUsername) + "/" + url.PathEscape(repo.Name)
+	view := &repoView{
+		BasePath:      base,
+		PushURL:       s.cfg.BaseURL + "/git/" + repo.OwnerUsername + "/" + repo.Name,
+		RepoPath:      s.git.Path(repo.OwnerID, repo.ID),
+		DefaultBranch: repo.DefaultBranch,
+		OwnerOnly:     true,
+	}
+	return &viewer{Repo: repo, View: view}, true
+}
+
+func (v *repoView) treeLink(ref, path string) string {
+	if ref == "" {
+		ref = v.DefaultBranch
+	}
+	link := v.BasePath + "/tree/" + url.PathEscape(ref)
+	if path != "" {
+		link += "?path=" + url.QueryEscape(path)
+	}
+	return link
+}
+
+func (v *repoView) rawLink(ref, path string) string {
+	if ref == "" {
+		ref = v.DefaultBranch
+	}
+	return v.BasePath + "/raw/" + url.PathEscape(ref) + "?path=" + url.QueryEscape(path)
+}
+
+func (v *repoView) commitLink(sha string) string {
+	return v.BasePath + "/commit/" + url.PathEscape(sha)
+}
+
+func (v *repoView) commitsLink(ref string, page int) string {
+	if ref == "" {
+		ref = v.DefaultBranch
+	}
+	link := v.BasePath + "/commits/" + url.PathEscape(ref)
+	if page > 0 {
+		link += "?page=" + strconv.Itoa(page)
+	}
+	return link
+}
+
+func (v *repoView) header(repo *store.Repo, ref, active string) repoHeader {
+	if ref == "" {
+		ref = v.DefaultBranch
+	}
+	h := repoHeader{
+		Owner:         repo.OwnerUsername,
+		Name:          repo.Name,
+		BasePath:      v.BasePath,
+		Ref:           ref,
+		DefaultBranch: v.DefaultBranch,
+		Active:        active,
+	}
+	if v.OwnerOnly {
+		h.OwnerLink = "/" + url.PathEscape(repo.OwnerUsername)
+	}
+	return h
+}
+
+func buildCrumbs(repo *store.Repo, view *repoView, ref, path string) []crumb {
+	crumbs := []crumb{{Name: repo.Name, Link: view.treeLink(ref, "")}}
+	if path == "" {
+		return crumbs
+	}
+	acc := ""
+	for _, part := range strings.Split(path, "/") {
+		if part == "" {
+			continue
+		}
+		acc = joinPath(acc, part)
+		crumbs = append(crumbs, crumb{Name: part, Link: view.treeLink(ref, acc)})
+	}
+	return crumbs
+}
+
+func readmeContent(repo *git.Repository, commit *object.Commit, entries []gitread.Entry) ([]byte, bool) {
+	for _, e := range entries {
+		if e.IsDir {
+			continue
+		}
+		switch strings.ToLower(e.Name) {
+		case "readme.md", "readme.markdown":
+			content, err := gitread.ReadFile(repo, commit, e.Path)
+			if err != nil || len(content) > 512<<10 {
+				return nil, false
+			}
+			return content, true
+		}
+	}
+	return nil, false
+}
+
+func buildFileView(content []byte, name, backLink, rawLink string) *fileViewData {
+	fv := &fileViewData{
+		SizeText: formatBytes(len(content)),
+		RawLink:  rawLink,
+		BackLink: backLink,
+	}
+	if len(content) > maxRenderSize {
+		fv.TooLarge = true
+		return fv
+	}
+	if gitread.IsBinary(name, content) {
+		fv.Binary = true
+		return fv
+	}
+	text := strings.ReplaceAll(string(content), "\r\n", "\n")
+	text = strings.TrimSuffix(text, "\n")
+	fv.Lines = strings.Split(text, "\n")
+	return fv
+}
+
+func parseDiff(text string) []diffLine {
+	text = strings.TrimRight(text, "\n")
+	if text == "" {
+		return nil
+	}
+	raw := strings.Split(text, "\n")
+	lines := make([]diffLine, 0, len(raw))
+	for _, line := range raw {
+		kind := "ctx"
+		switch {
+		case strings.HasPrefix(line, "diff --git"),
+			strings.HasPrefix(line, "index "),
+			strings.HasPrefix(line, "new file mode"),
+			strings.HasPrefix(line, "deleted file mode"),
+			strings.HasPrefix(line, "similarity index"),
+			strings.HasPrefix(line, "rename from"),
+			strings.HasPrefix(line, "rename to"),
+			strings.HasPrefix(line, "--- "),
+			strings.HasPrefix(line, "+++ "),
+			strings.HasPrefix(line, "Binary files"):
+			kind = "meta"
+		case strings.HasPrefix(line, "@@"):
+			kind = "hunk"
+		case strings.HasPrefix(line, "+"):
+			kind = "add"
+		case strings.HasPrefix(line, "-"):
+			kind = "del"
+		}
+		lines = append(lines, diffLine{Kind: kind, Text: line})
+	}
+	return lines
+}
+
+func renderMarkdown(src []byte) template.HTML {
+	var buf bytes.Buffer
+	if err := markdown.Convert(src, &buf); err != nil {
+		return ""
+	}
+	return template.HTML(mdSanitizer.SanitizeBytes(buf.Bytes()))
+}
+
+func parsePage(raw string) int {
+	page, err := strconv.Atoi(raw)
+	if err != nil || page < 0 || page > 10000 {
+		return 0
+	}
+	return page
+}
+
+func cleanRepoPath(p string) string {
+	p = strings.TrimSpace(p)
+	p = strings.Trim(p, "/")
+	if p == "" {
+		return ""
+	}
+	parts := make([]string, 0, 8)
+	for _, seg := range strings.Split(p, "/") {
+		switch seg {
+		case "", ".":
+			continue
+		case "..":
+			return ""
+		}
+		parts = append(parts, seg)
+	}
+	return strings.Join(parts, "/")
+}
+
+func baseName(p string) string {
+	if i := strings.LastIndexByte(p, '/'); i >= 0 {
+		return p[i+1:]
+	}
+	return p
+}
+
+func parentPath(p string) string {
+	if i := strings.LastIndexByte(p, '/'); i >= 0 {
+		return p[:i]
+	}
+	return ""
+}
+
+func joinPath(dir, name string) string {
+	if dir == "" {
+		return name
+	}
+	return dir + "/" + name
+}
+
+func formatBytes(n int) string {
+	switch {
+	case n < 1024:
+		return strconv.Itoa(n) + " B"
+	case n < 1<<20:
+		return strconv.FormatFloat(float64(n)/1024, 'f', 1, 64) + " KB"
+	default:
+		return strconv.FormatFloat(float64(n)/(1<<20), 'f', 1, 64) + " MB"
+	}
+}

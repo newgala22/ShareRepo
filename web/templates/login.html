@@ -1,0 +1,23 @@
+{{define "content"}}
+<section class="auth">
+  <h1>登录</h1>
+  <p class="muted">使用邮箱密码，或通过 GitHub 账号登录。</p>
+
+  <form class="form" method="post" action="/login">
+    <label class="field">
+      <span>邮箱</span>
+      <input type="email" name="email" autocomplete="email" required autofocus>
+    </label>
+    <label class="field">
+      <span>密码</span>
+      <input type="password" name="password" autocomplete="current-password" required minlength="8">
+    </label>
+    <button class="btn btn--block" type="submit">登录</button>
+  </form>
+
+  <div class="divider"><span>或</span></div>
+  <a class="btn btn--ghost btn--block" href="/auth/github">使用 GitHub 登录</a>
+
+  <p class="muted auth__foot">还没有账号？<a href="/register">注册</a></p>
+</section>
+{{end}}

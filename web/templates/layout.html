@@ -1,0 +1,49 @@
+{{define "layout"}}
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>{{.Title}} · OpenHub</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar__inner">
+      <a class="brand" href="/">
+        <span class="brand__mark">OH</span>
+        <span>OpenHub</span>
+      </a>
+      <nav class="nav">
+        {{if .User}}
+          <a class="nav__link" href="/dashboard">控制台</a>
+          <a class="nav__link" href="/settings/tokens">设置</a>
+          <span class="nav__user">{{.User.Username}}</span>
+          <form class="inline-form" method="post" action="/logout">
+            <input type="hidden" name="csrf" value="{{.CSRF}}">
+            <button class="btn btn--ghost btn--sm" type="submit">退出</button>
+          </form>
+        {{else}}
+          <a class="nav__link" href="/login">登录</a>
+          <a class="btn btn--sm" href="/register">注册</a>
+        {{end}}
+        <button class="btn btn--ghost btn--sm" type="button" id="theme-toggle" aria-label="切换主题">主题</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="main">
+    {{if .Err}}<div class="flash flash--error">{{.Err}}</div>{{end}}
+    {{template "content" .}}
+  </main>
+
+  <footer class="footer">
+    <span>OpenHub · 私有代码分享</span>
+  </footer>
+
+  <script src="/static/app.js" defer></script>
+</body>
+</html>
+{{end}}

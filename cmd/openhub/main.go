@@ -1,0 +1,75 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"openhub/internal/config"
+	"openhub/internal/db"
+	"openhub/internal/gitstore"
+	"openhub/web"
+)
+
+func main() {
+	cfg := config.Load()
+
+	if cfg.Secret == "" {
+		buf := make([]byte, 32)
+		if _, err := rand.Read(buf); err != nil {
+			slog.Error("generate secret", "err", err)
+			os.Exit(1)
+		}
+		cfg.Secret = hex.EncodeToString(buf)
+		slog.Warn("OPENHUB_SECRET 未设置，已生成临时密钥；重启后分享 Cookie 会失效")
+	}
+
+	if err := os.MkdirAll(cfg.RepoDir, 0o755); err != nil {
+		slog.Error("create repo dir", "err", err)
+		os.Exit(1)
+	}
+
+	database, err := db.Open(cfg.DBPath)
+	if err != nil {
+		slog.Error("open database", "err", err)
+		os.Exit(1)
+	}
+	defer database.Close()
+
+	handler, err := web.New(cfg, database, gitstore.New(cfg.RepoDir))
+	if err != nil {
+		slog.Error("build handler", "err", err)
+		os.Exit(1)
+	}
+
+	srv := &http.Server{
+		Addr:              cfg.Addr,
+		Handler:           handler,
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	go func() {
+		<-ctx.Done()
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := srv.Shutdown(shutdownCtx); err != nil {
+			slog.Error("shutdown", "err", err)
+		}
+	}()
+
+	slog.Info("openhub listening", "addr", cfg.Addr, "db", cfg.DBPath, "repos", cfg.RepoDir, "base", cfg.BaseURL)
+	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		slog.Error("serve", "err", err)
+		os.Exit(1)
+	}
+}

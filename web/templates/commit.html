@@ -1,0 +1,24 @@
+{{define "content"}}
+{{template "repo_header" .Header}}
+
+<div class="commit-head">
+  <h1>{{.Commit.Subject}}</h1>
+  <p class="muted">
+    {{.Commit.Author}} · {{.Commit.When}} · <code>{{.Commit.Short}}</code>
+  </p>
+</div>
+
+{{if .Message}}
+<pre class="commit-message">{{.Message}}</pre>
+{{end}}
+
+{{if .IsMerge}}
+<div class="notice">合并提交，暂不展示 diff。</div>
+{{else if .Diff}}
+<section class="diff">
+  {{range .Diff}}<span class="diff-line diff-{{.Kind}}">{{.Text}}</span>{{end}}
+</section>
+{{else}}
+<div class="notice">这次提交没有可展示的文件变更。</div>
+{{end}}
+{{end}}

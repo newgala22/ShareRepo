@@ -1,0 +1,15 @@
+{{define "repo_header"}}
+<div class="page-head">
+  <h1 class="repo-title">
+    {{if .OwnerLink}}<a href="{{.OwnerLink}}">{{.Owner}}</a>{{else}}<span>{{.Owner}}</span>{{end}}
+    <span class="sep">/</span>
+    <span>{{.Name}}</span>
+  </h1>
+  <nav class="tabs">
+    <a class="tab {{if eq .Active "code"}}tab--active{{end}}"
+       href="{{.BasePath}}/tree/{{.DefaultBranch}}">代码</a>
+    <a class="tab {{if eq .Active "commits"}}tab--active{{end}}"
+       href="{{.BasePath}}/commits/{{.DefaultBranch}}">提交</a>
+  </nav>
+</div>
+{{end}}

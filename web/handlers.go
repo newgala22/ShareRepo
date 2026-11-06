@@ -1,0 +1,316 @@
+package web
+
+import (
+	"context"
+	"crypto/subtle"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/mail"
+	"regexp"
+	"strings"
+
+	"openhub/internal/auth"
+	"openhub/internal/store"
+)
+
+type pageData struct {
+	Title string
+	User  *store.User
+	CSRF  string
+	Err   string
+}
+
+type dashboardData struct {
+	pageData
+	Repos        []store.Repo
+	Shares       []shareRow
+	NewShare     string
+	NewShareBase string
+}
+
+var repoNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
+
+func (s *Server) newPage(r *http.Request, title string) pageData {
+	d := pageData{Title: title}
+	if cu := currentUserFrom(r.Context()); cu != nil {
+		d.User = cu.User
+		d.CSRF = cu.Session.CSRF
+	}
+	return d
+}
+
+func (s *Server) index(w http.ResponseWriter, r *http.Request) {
+	s.rn.render(w, http.StatusOK, "index", s.newPage(r, "私有代码分享"))
+}
+
+func (s *Server) health(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	_, _ = w.Write([]byte("ok"))
+}
+
+func (s *Server) registerPage(w http.ResponseWriter, r *http.Request) {
+	if currentUserFrom(r.Context()) != nil {
+		http.Redirect(w, r, "/dashboard", http.StatusSeeOther)
+		return
+	}
+	s.rn.render(w, http.StatusOK, "register", s.newPage(r, "注册"))
+}
+
+func (s *Server) registerPost(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		s.rn.render(w, http.StatusBadRequest, "register", s.pageWithError(r, "注册", "请求格式不正确"))
+		return
+	}
+	email := strings.ToLower(strings.TrimSpace(r.PostFormValue("email")))
+	password := r.PostFormValue("password")
+	display := strings.TrimSpace(r.PostFormValue("name"))
+
+	var errMsg string
+	switch {
+	case !validEmail(email):
+		errMsg = "请输入有效的邮箱地址"
+	case len(password) < 8 || len(password) > 128:
+		errMsg = "密码长度需在 8 到 128 个字符之间"
+	case len([]rune(display)) > 40:
+		errMsg = "昵称不能超过 40 个字符"
+	}
+	if errMsg != "" {
+		s.rn.render(w, http.StatusBadRequest, "register", s.pageWithError(r, "注册", errMsg))
+		return
+	}
+
+	ctx := r.Context()
+	if _, err := s.st.UserByEmail(ctx, email); err == nil {
+		s.rn.render(w, http.StatusConflict, "register", s.pageWithError(r, "注册", "该邮箱已被注册"))
+		return
+	} else if !errors.Is(err, store.ErrNotFound) {
+		slog.Error("lookup email", "err", err)
+		s.rn.render(w, http.StatusInternalServerError, "register", s.pageWithError(r, "注册", "注册失败，请稍后重试"))
+		return
+	}
+
+	username, err := s.allocateUsername(ctx, email)
+	if err != nil {
+		slog.Error("allocate username", "err", err)
+		s.rn.render(w, http.StatusInternalServerError, "register", s.pageWithError(r, "注册", "注册失败，请稍后重试"))
+		return
+	}
+
+	hash, err := auth.HashPassword(password)
+	if err != nil {
+		slog.Error("hash password", "err", err)
+		s.rn.render(w, http.StatusInternalServerError, "register", s.pageWithError(r, "注册", "注册失败，请稍后重试"))
+		return
+	}
+
+	user, err := s.st.CreateUser(ctx, username, email, display, hash)
+	if err != nil {
+		slog.Error("create user", "err", err)
+		s.rn.render(w, http.StatusInternalServerError, "register", s.pageWithError(r, "注册", "注册失败，请稍后重试"))
+		return
+	}
+
+	if _, err := auth.CreateSession(ctx, s.db, w, user.ID, s.cfg.SessionSecure); err != nil {
+		slog.Error("create session", "err", err)
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return
+	}
+	http.Redirect(w, r, "/dashboard", http.StatusSeeOther)
+}
+
+func (s *Server) loginPage(w http.ResponseWriter, r *http.Request) {
+	if currentUserFrom(r.Context()) != nil {
+		http.Redirect(w, r, "/dashboard", http.StatusSeeOther)
+		return
+	}
+	s.rn.render(w, http.StatusOK, "login", s.newPage(r, "登录"))
+}
+
+func (s *Server) loginPost(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		s.rn.render(w, http.StatusBadRequest, "login", s.pageWithError(r, "登录", "请求格式不正确"))
+		return
+	}
+	email := strings.ToLower(strings.TrimSpace(r.PostFormValue("email")))
+	password := r.PostFormValue("password")
+	ctx := r.Context()
+
+	user, err := s.st.UserByEmail(ctx, email)
+	if err != nil || !user.PasswordHash.Valid || !auth.VerifyPassword(user.PasswordHash.String, password) {
+		s.rn.render(w, http.StatusUnauthorized, "login", s.pageWithError(r, "登录", "邮箱或密码不正确"))
+		return
+	}
+
+	if _, err := auth.CreateSession(ctx, s.db, w, user.ID, s.cfg.SessionSecure); err != nil {
+		slog.Error("create session", "err", err)
+		s.rn.render(w, http.StatusInternalServerError, "login", s.pageWithError(r, "登录", "登录失败，请稍后重试"))
+		return
+	}
+	http.Redirect(w, r, "/dashboard", http.StatusSeeOther)
+}
+
+func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
+	if !s.checkCSRF(r) {
+		http.Error(w, "invalid csrf token", http.StatusForbidden)
+		return
+	}
+	auth.DeleteSession(r.Context(), s.db, w, r)
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+func (s *Server) githubUnavailable(w http.ResponseWriter, r *http.Request) {
+	s.rn.render(w, http.StatusNotImplemented, "login",
+		s.pageWithError(r, "登录", "GitHub 登录将在后续阶段接入"))
+}
+
+func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
+	cu := s.requireUser(w, r)
+	if cu == nil {
+		return
+	}
+	s.renderDashboard(w, r, cu, http.StatusOK, "", "", "")
+}
+
+func (s *Server) createRepo(w http.ResponseWriter, r *http.Request) {
+	cu := s.requireUser(w, r)
+	if cu == nil {
+		return
+	}
+	if !s.checkCSRF(r) {
+		http.Error(w, "invalid csrf token", http.StatusForbidden)
+		return
+	}
+
+	name := strings.TrimSpace(r.PostFormValue("name"))
+	if !repoNamePattern.MatchString(name) {
+		s.dashboardWithError(w, r, cu, "仓库名只能包含小写字母、数字、点、下划线和连字符，且以字母或数字开头", http.StatusBadRequest)
+		return
+	}
+
+	repo, err := s.st.CreateRepo(r.Context(), cu.User.ID, name)
+	if err != nil {
+		slog.Error("create repo row", "err", err)
+		s.dashboardWithError(w, r, cu, "仓库名已存在或创建失败", http.StatusConflict)
+		return
+	}
+
+	if _, err := s.git.Create(cu.User.ID, repo.ID); err != nil {
+		slog.Error("init bare repo", "err", err)
+		if delErr := s.st.DeleteRepo(r.Context(), repo.ID); delErr != nil {
+			slog.Error("rollback repo row", "err", delErr)
+		}
+		s.dashboardWithError(w, r, cu, "初始化仓库失败，请检查服务器上的 git 是否可用", http.StatusInternalServerError)
+		return
+	}
+
+	http.Redirect(w, r, "/"+cu.User.Username+"/"+name, http.StatusSeeOther)
+}
+
+func (s *Server) notFound(w http.ResponseWriter, r *http.Request) {
+	s.rn.render(w, http.StatusNotFound, "notfound", s.newPage(r, "页面不存在"))
+}
+
+func (s *Server) requireUser(w http.ResponseWriter, r *http.Request) *currentUser {
+	cu := currentUserFrom(r.Context())
+	if cu == nil {
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return nil
+	}
+	return cu
+}
+
+func (s *Server) checkCSRF(r *http.Request) bool {
+	cu := currentUserFrom(r.Context())
+	if cu == nil {
+		return false
+	}
+	if err := r.ParseForm(); err != nil {
+		return false
+	}
+	return subtle.ConstantTimeCompare(
+		[]byte(r.PostFormValue("csrf")),
+		[]byte(cu.Session.CSRF),
+	) == 1
+}
+
+func (s *Server) pageWithError(r *http.Request, title, msg string) pageData {
+	d := s.newPage(r, title)
+	d.Err = msg
+	return d
+}
+
+func (s *Server) dashboardWithError(w http.ResponseWriter, r *http.Request, cu *currentUser, msg string, status int) {
+	s.renderDashboard(w, r, cu, status, msg, "", "")
+}
+
+func (s *Server) renderDashboard(w http.ResponseWriter, r *http.Request, cu *currentUser, status int, errMsg, newShare, newShareBase string) {
+	repos, err := s.st.ListRepos(r.Context(), cu.User.ID)
+	if err != nil {
+		slog.Error("list repos", "err", err)
+	}
+	shares, err := s.st.ListSharesByOwner(r.Context(), cu.User.ID)
+	if err != nil {
+		slog.Error("list shares", "err", err)
+	}
+	d := dashboardData{
+		pageData:     s.pageWithError(r, "控制台", errMsg),
+		Repos:        repos,
+		Shares:       s.shareRows(shares),
+		NewShare:     newShare,
+		NewShareBase: newShareBase,
+	}
+	s.rn.render(w, status, "dashboard", d)
+}
+
+func (s *Server) allocateUsername(ctx context.Context, email string) (string, error) {
+	base := normalizeUsername(email)
+	for i := 0; i < 50; i++ {
+		candidate := base
+		if i > 0 {
+			candidate = fmt.Sprintf("%s-%d", base, i+1)
+		}
+		taken, err := s.st.UsernameTaken(ctx, candidate)
+		if err != nil {
+			return "", err
+		}
+		if !taken {
+			return candidate, nil
+		}
+	}
+	return "", errors.New("cannot allocate username")
+}
+
+func normalizeUsername(email string) string {
+	base := email
+	if i := strings.Index(base, "@"); i >= 0 {
+		base = base[:i]
+	}
+	base = strings.ToLower(base)
+	var b strings.Builder
+	for _, r := range base {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
+			b.WriteRune(r)
+		case r == '.', r == '_', r == '-':
+			b.WriteRune('-')
+		}
+	}
+	out := strings.Trim(b.String(), "-")
+	if out == "" {
+		out = "user"
+	}
+	if len(out) > 24 {
+		out = out[:24]
+	}
+	return out
+}
+
+func validEmail(email string) bool {
+	if len(email) > 254 || strings.ContainsAny(email, " \t\r\n") {
+		return false
+	}
+	addr, err := mail.ParseAddress(email)
+	return err == nil && addr.Address == email
+}

@@ -1,0 +1,56 @@
+{{define "content"}}
+{{template "repo_header" .Header}}
+
+{{if .Empty}}
+{{if .IsOwner}}
+<div class="notice">仓库还是空的，先在本地 push 一次代码。</div>
+<section class="panel">
+  <h2>推送代码</h2>
+  <pre class="code">git remote add openhub {{.PushURL}}
+git push openhub main</pre>
+  <p class="muted hint">使用「用户名 + 推送令牌」作为 Basic Auth，令牌在 <a href="/settings/tokens">设置</a> 中生成。</p>
+</section>
+{{else}}
+<div class="notice">这个仓库还没有内容。</div>
+{{end}}
+{{else}}
+
+<nav class="breadcrumbs">
+  {{range .Crumbs}}
+  <a href="{{.Link}}">{{.Name}}</a>
+  <span class="sep">/</span>
+  {{end}}
+</nav>
+
+{{if .Entries}}
+<div class="file-list">
+  {{range .Entries}}
+  <div class="file-row">
+    <span class="file-icon">{{if .IsDir}}dir{{else}}file{{end}}</span>
+    <a href="{{.Link}}">{{.Name}}</a>
+  </div>
+  {{end}}
+</div>
+{{end}}
+
+{{if .File}}
+<div class="blob-meta">
+  <span class="muted">{{.File.SizeText}}</span>
+  <a href="{{.File.RawLink}}">原始文件</a>
+  <a href="{{.File.BackLink}}">返回目录</a>
+</div>
+{{if .File.Binary}}
+<div class="notice">二进制文件，不提供在线预览。</div>
+{{else if .File.TooLarge}}
+<div class="notice">文件超过 1 MB，不提供在线预览，请下载原始文件。</div>
+{{else}}
+<pre class="blob"><code>{{range .File.Lines}}<span class="line">{{.}}</span>{{end}}</code></pre>
+{{end}}
+{{end}}
+
+{{if .Readme}}
+<section class="readme">{{.Readme}}</section>
+{{end}}
+
+{{end}}
+{{end}}

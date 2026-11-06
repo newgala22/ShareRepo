@@ -1,0 +1,24 @@
+{{define "content"}}
+{{template "repo_header" .Header}}
+
+{{if .Empty}}
+<div class="notice">还没有提交记录。</div>
+{{else}}
+<section class="panel commit-list">
+  {{range .Commits}}
+  <div class="commit-row">
+    <div class="commit-main">
+      <a href="{{.Link}}">{{.Subject}}</a>
+      <div class="muted small">{{.Author}} · {{.When}}</div>
+    </div>
+    <a class="commit-sha" href="{{.Link}}">{{.Short}}</a>
+  </div>
+  {{end}}
+</section>
+
+<nav class="pager">
+  {{if .PrevLink}}<a class="btn btn--ghost btn--sm" href="{{.PrevLink}}">上一页</a>{{else}}<span></span>{{end}}
+  {{if .NextLink}}<a class="btn btn--ghost btn--sm" href="{{.NextLink}}">下一页</a>{{end}}
+</nav>
+{{end}}
+{{end}}

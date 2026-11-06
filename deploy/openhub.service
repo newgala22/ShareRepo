@@ -1,0 +1,36 @@
+# 这个 unit 故意不包含 [Install]，因此不能 enable，也不会开机自启。
+# 临时启动：systemctl start openhub
+# 停止：systemctl stop openhub
+# 重启机器后不会自动运行；需要时再手动 start。
+
+[Unit]
+Description=OpenHub - private code sharing
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=openhub
+Group=openhub
+EnvironmentFile=/etc/openhub/openhub.env
+Environment=HOME=/var/lib/openhub
+ExecStart=/usr/local/bin/openhub
+WorkingDirectory=/var/lib/openhub
+StateDirectory=openhub
+StateDirectoryMode=0750
+ReadWritePaths=/var/lib/openhub
+UMask=0027
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=15
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX

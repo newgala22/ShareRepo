@@ -1,0 +1,55 @@
+{{define "content"}}
+<div class="page-head">
+  <h1>推送令牌</h1>
+  <p class="muted">推送代码时用「用户名 + 令牌」做 Basic Auth，令牌可随时撤销。</p>
+</div>
+
+{{if .NewToken}}
+<section class="panel">
+  <h2>新令牌已生成</h2>
+  <p class="muted">只显示这一次，请立即复制保存。</p>
+  <code class="token" id="new-token">{{.NewToken}}</code>
+</section>
+{{end}}
+
+<section class="panel">
+  <h2>创建令牌</h2>
+  <form class="row" method="post" action="/settings/tokens">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <input class="input" type="text" name="name" maxlength="40" placeholder="用途，例如 laptop">
+    <button class="btn" type="submit">创建</button>
+  </form>
+</section>
+
+<section class="panel">
+  <h2>已有令牌</h2>
+  {{if .Tokens}}
+  <ul class="token-list">
+    {{range .Tokens}}
+    <li>
+      <div>
+        <strong>{{.Name}}</strong>
+        <div class="muted small">
+          创建于 {{.CreatedAt.Format "2006-01-02 15:04"}}
+          {{if .LastUsedAt}} · 最近使用 {{.LastUsedAt.Format "2006-01-02 15:04"}}{{else}} · 尚未使用{{end}}
+        </div>
+      </div>
+      <form method="post" action="/settings/tokens/{{.ID}}/delete">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <button class="btn btn--ghost btn--sm" type="submit">撤销</button>
+      </form>
+    </li>
+    {{end}}
+  </ul>
+  {{else}}
+  <p class="muted">还没有令牌。</p>
+  {{end}}
+</section>
+
+<section class="panel">
+  <h2>推送示例</h2>
+  <pre class="code">git remote add openhub {{.BaseURL}}/git/{{.User.Username}}/&lt;repo&gt;
+git push openhub main</pre>
+  <p class="muted hint">首次 push 时 git 会提示输入用户名和密码：用户名填 <code>{{.User.Username}}</code>，密码填上面的令牌。</p>
+</section>
+{{end}}
