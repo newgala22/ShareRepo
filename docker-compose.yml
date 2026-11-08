@@ -12,8 +12,11 @@ services:
       SHAREREPO_GITHUB_CLIENT_ID: ${SHAREREPO_GITHUB_CLIENT_ID:-}
       SHAREREPO_GITHUB_CLIENT_SECRET: ${SHAREREPO_GITHUB_CLIENT_SECRET:-}
     volumes:
-      # SQLite 数据库与裸仓库都在 /data 下，必须持久化。
-      - sharerepo-data:/data
+      # 数据库与裸仓库都在容器内 /data；绑定到宿主机 /srv/sharerepo-data，必须持久化，容器重建不丢数据。
+      - /srv/sharerepo-data:/data
+    ports:
+      # 只绑回环地址，供本机调试和 SSH 端口转发直连；公网仍走 Caddy。
+      - "127.0.0.1:8080:8080"
     stop_grace_period: 15s
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz >/dev/null || exit 1"]
@@ -40,6 +43,5 @@ services:
       - caddy-config:/config
 
 volumes:
-  sharerepo-data:
   caddy-data:
   caddy-config:
