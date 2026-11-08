@@ -25,9 +25,6 @@
             <input type="hidden" name="csrf" value="{{.CSRF}}">
             <button class="btn btn--ghost btn--sm" type="submit">退出</button>
           </form>
-        {{else}}
-          <a class="nav__link" href="/login">登录</a>
-          <a class="btn btn--sm" href="/register">注册</a>
         {{end}}
         <button class="btn btn--ghost btn--sm" type="button" id="theme-toggle" aria-label="切换主题">主题</button>
       </nav>
