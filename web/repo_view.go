@@ -16,8 +16,8 @@ import (
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/extension"
 
-	"openhub/internal/gitread"
-	"openhub/internal/store"
+	"sharerepo/internal/gitread"
+	"sharerepo/internal/store"
 )
 
 var (

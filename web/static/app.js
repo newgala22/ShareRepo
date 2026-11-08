@@ -2,7 +2,7 @@
   "use strict";
 
   var root = document.documentElement;
-  var STORAGE_KEY = "openhub-theme";
+  var STORAGE_KEY = "sharerepo-theme";
 
   try {
     var saved = localStorage.getItem(STORAGE_KEY);

@@ -6,9 +6,9 @@ import (
 	"io/fs"
 	"net/http"
 
-	"openhub/internal/config"
-	"openhub/internal/gitstore"
-	"openhub/internal/store"
+	"sharerepo/internal/config"
+	"sharerepo/internal/gitstore"
+	"sharerepo/internal/store"
 )
 
 type Server struct {
@@ -51,8 +51,8 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /login", s.loginPage)
 	mux.HandleFunc("POST /login", s.loginPost)
 	mux.HandleFunc("POST /logout", s.logout)
-	mux.HandleFunc("GET /auth/github", s.githubUnavailable)
-	mux.HandleFunc("GET /auth/github/callback", s.githubUnavailable)
+	mux.HandleFunc("GET /auth/github", s.githubStart)
+	mux.HandleFunc("GET /auth/github/callback", s.githubCallback)
 
 	mux.HandleFunc("GET /dashboard", s.dashboard)
 	mux.HandleFunc("POST /dashboard/repos", s.createRepo)

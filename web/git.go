@@ -11,8 +11,8 @@ import (
 	"strconv"
 	"strings"
 
-	"openhub/internal/auth"
-	"openhub/internal/store"
+	"sharerepo/internal/auth"
+	"sharerepo/internal/store"
 )
 
 func (s *Server) gitInfoRefs(w http.ResponseWriter, r *http.Request) {
@@ -40,7 +40,7 @@ func (s *Server) serveGit(w http.ResponseWriter, r *http.Request, suffix string)
 
 	user, ok := s.gitUser(r)
 	if !ok || user.ID != repo.OwnerID {
-		w.Header().Set("WWW-Authenticate", `Basic realm="OpenHub"`)
+		w.Header().Set("WWW-Authenticate", `Basic realm="ShareRepo"`)
 		http.Error(w, "authentication required", http.StatusUnauthorized)
 		return
 	}

@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"strings"
 
-	"openhub/internal/auth"
-	"openhub/internal/store"
+	"sharerepo/internal/auth"
+	"sharerepo/internal/store"
 )
 
 type settingsData struct {

@@ -1,24 +1,24 @@
 # 这个 unit 故意不包含 [Install]，因此不能 enable，也不会开机自启。
-# 临时启动：systemctl start openhub
-# 停止：systemctl stop openhub
+# 临时启动：systemctl start sharerepo
+# 停止：systemctl stop sharerepo
 # 重启机器后不会自动运行；需要时再手动 start。
 
 [Unit]
-Description=OpenHub - private code sharing
+Description=ShareRepo - private code sharing
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
-User=openhub
-Group=openhub
-EnvironmentFile=/etc/openhub/openhub.env
-Environment=HOME=/var/lib/openhub
-ExecStart=/usr/local/bin/openhub
-WorkingDirectory=/var/lib/openhub
-StateDirectory=openhub
+User=sharerepo
+Group=sharerepo
+EnvironmentFile=/etc/sharerepo/sharerepo.env
+Environment=HOME=/var/lib/sharerepo
+ExecStart=/usr/local/bin/sharerepo
+WorkingDirectory=/var/lib/sharerepo
+StateDirectory=sharerepo
 StateDirectoryMode=0750
-ReadWritePaths=/var/lib/openhub
+ReadWritePaths=/var/lib/sharerepo
 UMask=0027
 Restart=on-failure
 RestartSec=3

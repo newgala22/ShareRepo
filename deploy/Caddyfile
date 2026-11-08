@@ -1,6 +1,6 @@
-# 把 openhub.example.com 换成你的域名，并确保 DNS 的 A/AAAA 记录已指向本机。
+# 把 sharerepo.example.com 换成你的域名，并确保 DNS 的 A/AAAA 记录已指向本机。
 # Caddy 会自动申请和续期 Let's Encrypt 证书；80/443 端口需要对外可达。
-openhub.example.com {
+sharerepo.example.com {
 	encode zstd gzip
 
 	# 与后端的 512MB 上限保持一致；git push 走同一入口。

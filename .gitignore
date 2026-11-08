@@ -1,5 +1,5 @@
 /bin/
-/openhub.db
-/openhub.db-shm
-/openhub.db-wal
+/sharerepo.db
+/sharerepo.db-shm
+/sharerepo.db-wal
 /repos/

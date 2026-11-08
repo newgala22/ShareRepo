@@ -17,8 +17,8 @@ import (
 	"strings"
 	"time"
 
-	"openhub/internal/auth"
-	"openhub/internal/store"
+	"sharerepo/internal/auth"
+	"sharerepo/internal/store"
 )
 
 const shareCookieName = "oh_share"

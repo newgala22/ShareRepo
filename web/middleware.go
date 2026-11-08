@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"strings"
 
-	"openhub/internal/auth"
-	"openhub/internal/store"
+	"sharerepo/internal/auth"
+	"sharerepo/internal/store"
 )
 
 type ctxKey int

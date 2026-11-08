@@ -12,10 +12,10 @@ import (
 	"syscall"
 	"time"
 
-	"openhub/internal/config"
-	"openhub/internal/db"
-	"openhub/internal/gitstore"
-	"openhub/web"
+	"sharerepo/internal/config"
+	"sharerepo/internal/db"
+	"sharerepo/internal/gitstore"
+	"sharerepo/web"
 )
 
 func main() {
@@ -28,7 +28,7 @@ func main() {
 			os.Exit(1)
 		}
 		cfg.Secret = hex.EncodeToString(buf)
-		slog.Warn("OPENHUB_SECRET 未设置，已生成临时密钥；重启后分享 Cookie 会失效")
+		slog.Warn("SHAREREPO_SECRET 未设置，已生成临时密钥；重启后分享 Cookie 会失效")
 	}
 
 	if err := os.MkdirAll(cfg.RepoDir, 0o755); err != nil {
@@ -67,7 +67,7 @@ func main() {
 		}
 	}()
 
-	slog.Info("openhub listening", "addr", cfg.Addr, "db", cfg.DBPath, "repos", cfg.RepoDir, "base", cfg.BaseURL)
+	slog.Info("sharerepo listening", "addr", cfg.Addr, "db", cfg.DBPath, "repos", cfg.RepoDir, "base", cfg.BaseURL)
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		slog.Error("serve", "err", err)
 		os.Exit(1)

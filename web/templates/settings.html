@@ -48,8 +48,8 @@
 
 <section class="panel">
   <h2>推送示例</h2>
-  <pre class="code">git remote add openhub {{.BaseURL}}/git/{{.User.Username}}/&lt;repo&gt;
-git push openhub main</pre>
+  <pre class="code">git remote add sharerepo {{.BaseURL}}/git/{{.User.Username}}/&lt;repo&gt;
+git push sharerepo main</pre>
   <p class="muted hint">首次 push 时 git 会提示输入用户名和密码：用户名填 <code>{{.User.Username}}</code>，密码填上面的令牌。</p>
 </section>
 {{end}}

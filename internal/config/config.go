@@ -18,15 +18,15 @@ type Config struct {
 }
 
 func Load() Config {
-	base := strings.TrimRight(getenv("OPENHUB_BASE_URL", "http://localhost:8080"), "/")
+	base := strings.TrimRight(getenv("SHAREREPO_BASE_URL", "http://localhost:8080"), "/")
 	return Config{
-		Addr:               getenv("OPENHUB_ADDR", ":8080"),
-		DBPath:             getenv("OPENHUB_DB_PATH", "openhub.db"),
-		RepoDir:            getenv("OPENHUB_REPO_DIR", "repos"),
+		Addr:               getenv("SHAREREPO_ADDR", ":8080"),
+		DBPath:             getenv("SHAREREPO_DB_PATH", "sharerepo.db"),
+		RepoDir:            getenv("SHAREREPO_REPO_DIR", "repos"),
 		BaseURL:            base,
-		Secret:             os.Getenv("OPENHUB_SECRET"),
-		GitHubClientID:     os.Getenv("OPENHUB_GITHUB_CLIENT_ID"),
-		GitHubClientSecret: os.Getenv("OPENHUB_GITHUB_CLIENT_SECRET"),
+		Secret:             os.Getenv("SHAREREPO_SECRET"),
+		GitHubClientID:     os.Getenv("SHAREREPO_GITHUB_CLIENT_ID"),
+		GitHubClientSecret: os.Getenv("SHAREREPO_GITHUB_CLIENT_SECRET"),
 		SessionSecure:      strings.HasPrefix(base, "https://"),
 	}
 }

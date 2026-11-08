@@ -11,8 +11,8 @@ import (
 	"regexp"
 	"strings"
 
-	"openhub/internal/auth"
-	"openhub/internal/store"
+	"sharerepo/internal/auth"
+	"sharerepo/internal/store"
 )
 
 type pageData struct {
@@ -175,11 +175,6 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
-func (s *Server) githubUnavailable(w http.ResponseWriter, r *http.Request) {
-	s.rn.render(w, http.StatusNotImplemented, "login",
-		s.pageWithError(r, "登录", "GitHub 登录将在后续阶段接入"))
-}
-
 func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 	cu := s.requireUser(w, r)
 	if cu == nil {
@@ -280,7 +275,11 @@ func (s *Server) renderDashboard(w http.ResponseWriter, r *http.Request, cu *cur
 }
 
 func (s *Server) allocateUsername(ctx context.Context, email string) (string, error) {
-	base := normalizeUsername(email)
+	return s.allocateUsernameBase(ctx, normalizeUsername(email))
+}
+
+func (s *Server) allocateUsernameBase(ctx context.Context, base string) (string, error) {
+	base = sanitizeUsername(base)
 	for i := 0; i < 50; i++ {
 		candidate := base
 		if i > 0 {
@@ -302,6 +301,10 @@ func normalizeUsername(email string) string {
 	if i := strings.Index(base, "@"); i >= 0 {
 		base = base[:i]
 	}
+	return sanitizeUsername(base)
+}
+
+func sanitizeUsername(base string) string {
 	base = strings.ToLower(base)
 	var b strings.Builder
 	for _, r := range base {
