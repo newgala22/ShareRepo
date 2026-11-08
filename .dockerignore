@@ -1,0 +1,10 @@
+.git
+.gitignore
+bin/
+deploy/
+repos/
+*.db
+*.db-shm
+*.db-wal
+.env
+*.md
