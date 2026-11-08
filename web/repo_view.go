@@ -6,14 +6,17 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
+	chromahtml "github.com/alecthomas/chroma/v2/formatters/html"
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing/object"
 	"github.com/microcosm-cc/bluemonday"
 	"github.com/yuin/goldmark"
+	highlighting "github.com/yuin/goldmark-highlighting/v2"
 	"github.com/yuin/goldmark/extension"
 
 	"sharerepo/internal/gitread"
@@ -21,9 +24,21 @@ import (
 )
 
 var (
-	markdown    = goldmark.New(goldmark.WithExtensions(extension.GFM))
-	mdSanitizer = bluemonday.UGCPolicy()
+	markdown = goldmark.New(goldmark.WithExtensions(
+		extension.GFM,
+		highlighting.NewHighlighting(
+			highlighting.WithFormatOptions(chromahtml.WithClasses(true)),
+		),
+	))
+	mdSanitizer = newMarkdownSanitizer()
 )
+
+func newMarkdownSanitizer() *bluemonday.Policy {
+	p := bluemonday.UGCPolicy()
+	// Keep chroma's token classes so fenced code blocks stay highlighted.
+	p.AllowAttrs("class").Matching(regexp.MustCompile(`^[a-z0-9 ]{1,40}$`)).OnElements("pre", "code", "span")
+	return p
+}
 
 const (
 	maxRenderSize = 1 << 20  // 1 MB for inline preview
@@ -66,7 +81,7 @@ type treeEntryView struct {
 }
 
 type fileViewData struct {
-	Lines    []string
+	HTML     template.HTML
 	Binary   bool
 	TooLarge bool
 	SizeText string
@@ -459,7 +474,7 @@ func buildFileView(content []byte, name, backLink, rawLink string) *fileViewData
 	}
 	text := strings.ReplaceAll(string(content), "\r\n", "\n")
 	text = strings.TrimSuffix(text, "\n")
-	fv.Lines = strings.Split(text, "\n")
+	fv.HTML = highlightSource(name, text)
 	return fv
 }
 

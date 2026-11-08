@@ -13,6 +13,18 @@
   --radius: 6px;
   --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
   --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --code-comment: #6e7781;
+  --code-keyword: #cf222e;
+  --code-string: #0a3069;
+  --code-number: #0550ae;
+  --code-function: #8250df;
+  --code-type: #953800;
+  --code-builtin: #0550ae;
+  --code-tag: #116329;
+  --code-attr: #0550ae;
+  --code-variable: #953800;
+  --code-operator: #cf222e;
+  --code-error: #cf222e;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -28,6 +40,18 @@
     --accent-hover: #3fb950;
     --accent-fg: #ffffff;
     --danger: #f85149;
+    --code-comment: #8b949e;
+    --code-keyword: #ff7b72;
+    --code-string: #a5d6ff;
+    --code-number: #79c0ff;
+    --code-function: #d2a8ff;
+    --code-type: #ffa657;
+    --code-builtin: #79c0ff;
+    --code-tag: #7ee787;
+    --code-attr: #79c0ff;
+    --code-variable: #ffa657;
+    --code-operator: #ff7b72;
+    --code-error: #ff7b72;
   }
 }
 
@@ -43,6 +67,18 @@
   --accent-hover: #3fb950;
   --accent-fg: #ffffff;
   --danger: #f85149;
+  --code-comment: #8b949e;
+  --code-keyword: #ff7b72;
+  --code-string: #a5d6ff;
+  --code-number: #79c0ff;
+  --code-function: #d2a8ff;
+  --code-type: #ffa657;
+  --code-builtin: #79c0ff;
+  --code-tag: #7ee787;
+  --code-attr: #79c0ff;
+  --code-variable: #ffa657;
+  --code-operator: #ff7b72;
+  --code-error: #ff7b72;
 }
 
 * {
@@ -522,7 +558,6 @@ pre {
 }
 
 .blob {
-  counter-reset: line;
   margin: 0;
   padding: 12px 0;
   background: var(--bg-inset);
@@ -532,6 +567,13 @@ pre {
   font-family: var(--mono);
   font-size: 13px;
   line-height: 1.6;
+}
+
+.blob pre,
+.blob code {
+  margin: 0;
+  font-family: inherit;
+  font-size: inherit;
 }
 
 .blob code {
@@ -546,15 +588,119 @@ pre {
   white-space: pre;
 }
 
-.blob .line::before {
-  counter-increment: line;
-  content: counter(line);
+.blob .ln {
   position: absolute;
   left: 0;
   width: 42px;
   text-align: right;
   color: var(--muted);
   user-select: none;
+}
+
+.chroma .c,
+.chroma .ch,
+.chroma .cm,
+.chroma .cp,
+.chroma .cpf,
+.chroma .c1,
+.chroma .cs {
+  color: var(--code-comment);
+}
+
+.chroma .k,
+.chroma .kc,
+.chroma .kd,
+.chroma .kn,
+.chroma .kp,
+.chroma .kr,
+.chroma .kt {
+  color: var(--code-keyword);
+}
+
+.chroma .s,
+.chroma .sa,
+.chroma .sb,
+.chroma .sc,
+.chroma .dl,
+.chroma .sd,
+.chroma .s2,
+.chroma .se,
+.chroma .sh,
+.chroma .si,
+.chroma .sx,
+.chroma .sr,
+.chroma .s1,
+.chroma .ss {
+  color: var(--code-string);
+}
+
+.chroma .m,
+.chroma .mb,
+.chroma .mf,
+.chroma .mh,
+.chroma .mi,
+.chroma .il,
+.chroma .mo {
+  color: var(--code-number);
+}
+
+.chroma .nf,
+.chroma .fm,
+.chroma .nd {
+  color: var(--code-function);
+}
+
+.chroma .nc,
+.chroma .nn,
+.chroma .ne,
+.chroma .no {
+  color: var(--code-type);
+}
+
+.chroma .nb,
+.chroma .bp,
+.chroma .na,
+.chroma .py {
+  color: var(--code-builtin);
+}
+
+.chroma .nt {
+  color: var(--code-tag);
+}
+
+.chroma .nv,
+.chroma .vc,
+.chroma .vg,
+.chroma .vi,
+.chroma .vm {
+  color: var(--code-variable);
+}
+
+.chroma .o,
+.chroma .ow,
+.chroma .or {
+  color: var(--code-operator);
+}
+
+.chroma .ge {
+  font-style: italic;
+}
+
+.chroma .gs {
+  font-weight: 600;
+}
+
+.chroma .gd {
+  color: var(--danger);
+}
+
+.chroma .gi {
+  color: var(--accent);
+}
+
+.chroma .err {
+  color: var(--code-error);
+  border-bottom: 1px solid var(--code-error);
 }
 
 .readme {

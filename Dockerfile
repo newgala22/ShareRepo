@@ -3,6 +3,10 @@
 # ---- build stage ----
 FROM golang:1.26-alpine AS build
 
+# 默认走国内模块代理，避免 proxy.golang.org 不可达时构建卡住；可用 --build-arg 覆盖。
+ARG GOPROXY=https://goproxy.cn,direct
+ENV GOPROXY=${GOPROXY}
+
 WORKDIR /src
 
 # 依赖单独缓存，源码变更时不必重新下载模块。

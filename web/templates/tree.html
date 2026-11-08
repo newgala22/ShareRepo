@@ -44,7 +44,7 @@ git push sharerepo main</pre>
 {{else if .File.TooLarge}}
 <div class="notice">文件超过 1 MB，不提供在线预览，请下载原始文件。</div>
 {{else}}
-<pre class="blob"><code>{{range .File.Lines}}<span class="line">{{.}}</span>{{end}}</code></pre>
+<div class="blob">{{.File.HTML}}</div>
 {{end}}
 {{end}}
 
