@@ -75,9 +75,25 @@ type crumb struct {
 }
 
 type treeEntryView struct {
-	Name  string
-	Link  string
-	IsDir bool
+	Name       string
+	Link       string
+	IsDir      bool
+	Message    string
+	CommitLink string
+	When       string
+	WhenISO    string
+}
+
+// latestCommitView 展示代码页顶部的最新提交摘要与提交总数。
+type latestCommitView struct {
+	Subject     string
+	Author      string
+	When        string
+	WhenISO     string
+	Short       string
+	Link        string
+	CommitCount int
+	CommitsLink string
 }
 
 type fileViewData struct {
@@ -94,6 +110,7 @@ type treePageData struct {
 	Header  repoHeader
 	Crumbs  []crumb
 	Entries []treeEntryView
+	Latest  *latestCommitView
 	File    *fileViewData
 	Readme  template.HTML
 	Empty   bool
@@ -175,14 +192,40 @@ func (s *Server) renderTree(w http.ResponseWriter, r *http.Request, v *viewer, i
 		return
 	}
 
+	if info, err := gitread.Commit(gr, commit.Hash.String()); err == nil {
+		count, _ := gitread.CommitCount(r.Context(), view.RepoPath, commit.Hash.String())
+		d.Latest = &latestCommitView{
+			Subject:     info.Subject,
+			Author:      info.Author,
+			When:        relativeTime(info.When),
+			WhenISO:     info.When.Format(time.RFC3339),
+			Short:       info.Short,
+			Link:        view.commitLink(info.Hash),
+			CommitCount: count,
+			CommitsLink: view.commitsLink(ref, 0),
+		}
+	}
+
 	entries, err := gitread.DirEntries(gr, commit, path)
 	if err == nil {
+		paths := make([]string, 0, len(entries))
 		for _, e := range entries {
-			d.Entries = append(d.Entries, treeEntryView{
+			paths = append(paths, e.Path)
+		}
+		lastCommits, _ := gitread.LastCommits(r.Context(), view.RepoPath, commit.Hash.String(), paths)
+		for _, e := range entries {
+			entry := treeEntryView{
 				Name:  e.Name,
 				Link:  view.treeLink(ref, e.Path),
 				IsDir: e.IsDir,
-			})
+			}
+			if c, ok := lastCommits[e.Path]; ok {
+				entry.Message = c.Subject
+				entry.CommitLink = view.commitLink(c.Hash)
+				entry.When = relativeTime(c.When)
+				entry.WhenISO = c.When.Format(time.RFC3339)
+			}
+			d.Entries = append(d.Entries, entry)
 		}
 		d.Crumbs = buildCrumbs(repo, view, ref, path)
 		if path == "" {
@@ -576,6 +619,28 @@ func joinPath(dir, name string) string {
 		return name
 	}
 	return dir + "/" + name
+}
+
+// relativeTime 把提交时间转换为「刚刚 / N 分钟前 / N 天前」等相对描述。
+func relativeTime(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	d := time.Since(t)
+	switch {
+	case d < time.Minute:
+		return "刚刚"
+	case d < time.Hour:
+		return strconv.Itoa(int(d.Minutes())) + " 分钟前"
+	case d < 24*time.Hour:
+		return strconv.Itoa(int(d.Hours())) + " 小时前"
+	case d < 30*24*time.Hour:
+		return strconv.Itoa(int(d.Hours()/24)) + " 天前"
+	case d < 365*24*time.Hour:
+		return strconv.Itoa(int(d.Hours()/24/30)) + " 个月前"
+	default:
+		return strconv.Itoa(int(d.Hours()/24/365)) + " 年前"
+	}
 }
 
 func formatBytes(n int) string {

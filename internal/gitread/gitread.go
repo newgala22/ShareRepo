@@ -2,12 +2,14 @@
 package gitread
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
 	"io"
 	"os/exec"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -184,6 +186,100 @@ func commitInfo(c *object.Commit) CommitInfo {
 		Parents: n,
 		IsMerge: n > 1,
 	}
+}
+
+// 日志输出的字段分隔符（ASCII 单元分隔符），避免与提交信息中的常规字符冲突。
+const logFieldSep = "\x1f"
+
+// LastCommits 返回目录内各路径最近一次被改动的提交，key 为传入的路径。
+// 只遍历到所有路径都有结果为止，避免扫描完整历史。
+func LastCommits(ctx context.Context, repoDir, commitHash string, paths []string) (map[string]CommitInfo, error) {
+	found := make(map[string]CommitInfo, len(paths))
+	if len(paths) == 0 {
+		return found, nil
+	}
+
+	args := []string{
+		"-c", "core.quotePath=false",
+		"--git-dir", repoDir,
+		"log", "--format=%x01%H%x1f%at%x1f%an%x1f%s", "--name-only",
+		commitHash, "--",
+	}
+	args = append(args, paths...)
+
+	cmd := exec.CommandContext(ctx, "git", args...)
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	defer func() {
+		// 提前结束读取时关闭管道，让 git 尽快退出并被回收。
+		_ = stdout.Close()
+		_ = cmd.Wait()
+	}()
+
+	var cur CommitInfo
+	scanner := bufio.NewScanner(stdout)
+	scanner.Buffer(make([]byte, 0, 64<<10), 1<<20)
+	for scanner.Scan() {
+		line := scanner.Text()
+		if rest, ok := strings.CutPrefix(line, "\x01"); ok {
+			cur = parseLogLine(rest)
+			continue
+		}
+		if line == "" {
+			continue
+		}
+		for _, p := range paths {
+			if _, ok := found[p]; ok {
+				continue
+			}
+			if line == p || strings.HasPrefix(line, p+"/") {
+				found[p] = cur
+			}
+		}
+		if len(found) == len(paths) {
+			break
+		}
+	}
+	return found, scanner.Err()
+}
+
+// parseLogLine 解析 "%H%x1f%at%x1f%an%x1f%s" 格式的一行日志。
+func parseLogLine(line string) CommitInfo {
+	parts := strings.SplitN(line, logFieldSep, 4)
+	if len(parts) < 4 {
+		return CommitInfo{}
+	}
+	sec, _ := strconv.ParseInt(parts[1], 10, 64)
+	short := parts[0]
+	if len(short) > 7 {
+		short = short[:7]
+	}
+	return CommitInfo{
+		Hash:    parts[0],
+		Short:   short,
+		Subject: parts[3],
+		Author:  parts[2],
+		When:    time.Unix(sec, 0),
+	}
+}
+
+// CommitCount 统计从指定提交可达的提交总数。
+func CommitCount(ctx context.Context, repoDir, commitHash string) (int, error) {
+	cmd := exec.CommandContext(ctx, "git", "--git-dir", repoDir, "rev-list", "--count", commitHash)
+	out, err := cmd.Output()
+	if err != nil {
+		return 0, err
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(string(out)))
+	if err != nil {
+		return 0, err
+	}
+	return n, nil
 }
 
 // Diff returns a unified diff for one commit using the git CLI. Merge commits
