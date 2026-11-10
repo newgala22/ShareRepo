@@ -67,12 +67,11 @@
 {{if .NewShare}}
 <section class="panel">
   <h2>分享已创建</h2>
-  <p class="muted">完整链接只显示这一次，请立即复制。</p>
+  <p class="muted">链接已包含访问密码，直接复制发送即可。</p>
   <div class="copy-row">
     <code class="token" id="new-share">{{.NewShare}}</code>
     <button class="btn btn--ghost btn--sm" type="button" data-copy="{{.NewShare}}">复制</button>
   </div>
-  <p class="muted small">不含密码的链接：<code>{{.NewShareBase}}</code></p>
 </section>
 {{end}}
 

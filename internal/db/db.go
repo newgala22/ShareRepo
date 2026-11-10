@@ -81,6 +81,7 @@ CREATE TABLE IF NOT EXISTS shares (
 	id            TEXT PRIMARY KEY,
 	repo_id       INTEGER NOT NULL REFERENCES repos(id) ON DELETE CASCADE,
 	password_hash TEXT,
+	password_enc  TEXT,
 	expires_at    INTEGER,
 	revoked_at    INTEGER,
 	view_count    INTEGER NOT NULL DEFAULT 0,
@@ -94,5 +95,50 @@ func migrate(conn *sql.DB) error {
 	if _, err := conn.Exec(schema); err != nil {
 		return fmt.Errorf("migrate: %w", err)
 	}
+	// Databases created before password_enc existed need the column added.
+	if err := addColumn(conn, "shares", "password_enc", "TEXT"); err != nil {
+		return fmt.Errorf("migrate: %w", err)
+	}
+	// Password-protected shares created before password_enc existed have no
+	// recoverable password, so they cannot be shown in the dashboard again.
+	if _, err := conn.Exec(`DELETE FROM shares WHERE password_hash IS NOT NULL AND password_enc IS NULL`); err != nil {
+		return fmt.Errorf("migrate: %w", err)
+	}
 	return nil
+}
+
+func addColumn(conn *sql.DB, table, column, columnType string) error {
+	rows, err := conn.Query("PRAGMA table_info(" + table + ")")
+	if err != nil {
+		return err
+	}
+	found := false
+	for rows.Next() {
+		var (
+			cid     int
+			name    string
+			ctype   string
+			notnull int
+			dflt    sql.NullString
+			pk      int
+		)
+		if err := rows.Scan(&cid, &name, &ctype, &notnull, &dflt, &pk); err != nil {
+			rows.Close()
+			return err
+		}
+		if name == column {
+			found = true
+			break
+		}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	if found {
+		return nil
+	}
+	_, err = conn.Exec("ALTER TABLE " + table + " ADD COLUMN " + column + " " + columnType)
+	return err
 }

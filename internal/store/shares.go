@@ -11,6 +11,7 @@ type Share struct {
 	ID            string
 	RepoID        int64
 	PasswordHash  sql.NullString
+	PasswordEnc   sql.NullString
 	ExpiresAt     *time.Time
 	RevokedAt     *time.Time
 	ViewCount     int64
@@ -32,10 +33,14 @@ func (s *Store) RepoByID(ctx context.Context, id int64) (*Repo, error) {
 	return r, err
 }
 
-func (s *Store) CreateShare(ctx context.Context, id string, repoID int64, passwordHash string, expiresAt *time.Time) (*Share, error) {
+func (s *Store) CreateShare(ctx context.Context, id string, repoID int64, passwordHash, passwordEnc string, expiresAt *time.Time) (*Share, error) {
 	var password sql.NullString
 	if passwordHash != "" {
 		password = sql.NullString{String: passwordHash, Valid: true}
+	}
+	var encrypted sql.NullString
+	if passwordEnc != "" {
+		encrypted = sql.NullString{String: passwordEnc, Valid: true}
 	}
 	var expires sql.NullInt64
 	if expiresAt != nil {
@@ -43,8 +48,8 @@ func (s *Store) CreateShare(ctx context.Context, id string, repoID int64, passwo
 	}
 	now := time.Now()
 	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO shares (id, repo_id, password_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)`,
-		id, repoID, password, expires, now.Unix(),
+		`INSERT INTO shares (id, repo_id, password_hash, password_enc, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
+		id, repoID, password, encrypted, expires, now.Unix(),
 	)
 	if err != nil {
 		return nil, err
@@ -53,6 +58,7 @@ func (s *Store) CreateShare(ctx context.Context, id string, repoID int64, passwo
 		ID:           id,
 		RepoID:       repoID,
 		PasswordHash: password,
+		PasswordEnc:  encrypted,
 		ExpiresAt:    expiresAt,
 		CreatedAt:    now,
 	}, nil
@@ -60,7 +66,7 @@ func (s *Store) CreateShare(ctx context.Context, id string, repoID int64, passwo
 
 func (s *Store) ShareByID(ctx context.Context, id string) (*Share, error) {
 	row := s.db.QueryRowContext(ctx,
-		`SELECT s.id, s.repo_id, s.password_hash, s.expires_at, s.revoked_at,
+		`SELECT s.id, s.repo_id, s.password_hash, s.password_enc, s.expires_at, s.revoked_at,
 		        s.view_count, s.last_view_at, s.created_at, r.name, r.default_branch
 		 FROM shares s JOIN repos r ON r.id = s.repo_id
 		 WHERE s.id = ?`, id)
@@ -73,7 +79,7 @@ func (s *Store) ShareByID(ctx context.Context, id string) (*Share, error) {
 
 func (s *Store) ListSharesByOwner(ctx context.Context, ownerID int64) ([]Share, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT s.id, s.repo_id, s.password_hash, s.expires_at, s.revoked_at,
+		`SELECT s.id, s.repo_id, s.password_hash, s.password_enc, s.expires_at, s.revoked_at,
 		        s.view_count, s.last_view_at, s.created_at, r.name, r.default_branch
 		 FROM shares s JOIN repos r ON r.id = s.repo_id
 		 WHERE r.owner_id = ? ORDER BY s.created_at DESC`, ownerID)
@@ -114,16 +120,17 @@ func (s *Store) TouchShareView(ctx context.Context, id string) error {
 
 func scanShare(sc interface{ Scan(...any) error }) (*Share, error) {
 	var sh Share
-	var password sql.NullString
+	var password, encrypted sql.NullString
 	var expires, revoked, lastView sql.NullInt64
 	var created int64
 	if err := sc.Scan(
-		&sh.ID, &sh.RepoID, &password, &expires, &revoked,
+		&sh.ID, &sh.RepoID, &password, &encrypted, &expires, &revoked,
 		&sh.ViewCount, &lastView, &created, &sh.RepoName, &sh.DefaultBranch,
 	); err != nil {
 		return nil, err
 	}
 	sh.PasswordHash = password
+	sh.PasswordEnc = encrypted
 	sh.CreatedAt = time.Unix(created, 0)
 	if expires.Valid {
 		v := time.Unix(expires.Int64, 0)

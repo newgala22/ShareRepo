@@ -24,10 +24,9 @@ type pageData struct {
 
 type dashboardData struct {
 	pageData
-	Repos        []store.Repo
-	Shares       []shareRow
-	NewShare     string
-	NewShareBase string
+	Repos    []store.Repo
+	Shares   []shareRow
+	NewShare string
 }
 
 var repoNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
@@ -180,7 +179,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 	if cu == nil {
 		return
 	}
-	s.renderDashboard(w, r, cu, http.StatusOK, "", "", "")
+	s.renderDashboard(w, r, cu, http.StatusOK, "", "")
 }
 
 func (s *Server) createRepo(w http.ResponseWriter, r *http.Request) {
@@ -252,10 +251,10 @@ func (s *Server) pageWithError(r *http.Request, title, msg string) pageData {
 }
 
 func (s *Server) dashboardWithError(w http.ResponseWriter, r *http.Request, cu *currentUser, msg string, status int) {
-	s.renderDashboard(w, r, cu, status, msg, "", "")
+	s.renderDashboard(w, r, cu, status, msg, "")
 }
 
-func (s *Server) renderDashboard(w http.ResponseWriter, r *http.Request, cu *currentUser, status int, errMsg, newShare, newShareBase string) {
+func (s *Server) renderDashboard(w http.ResponseWriter, r *http.Request, cu *currentUser, status int, errMsg, newShare string) {
 	repos, err := s.st.ListRepos(r.Context(), cu.User.ID)
 	if err != nil {
 		slog.Error("list repos", "err", err)
@@ -265,11 +264,10 @@ func (s *Server) renderDashboard(w http.ResponseWriter, r *http.Request, cu *cur
 		slog.Error("list shares", "err", err)
 	}
 	d := dashboardData{
-		pageData:     s.pageWithError(r, "控制台", errMsg),
-		Repos:        repos,
-		Shares:       s.shareRows(shares),
-		NewShare:     newShare,
-		NewShareBase: newShareBase,
+		pageData: s.pageWithError(r, "控制台", errMsg),
+		Repos:    repos,
+		Shares:   s.shareRows(shares),
+		NewShare: newShare,
 	}
 	s.rn.render(w, status, "dashboard", d)
 }

@@ -183,18 +183,18 @@ func (s *Server) createShare(w http.ResponseWriter, r *http.Request) {
 
 	repoID, err := strconv.ParseInt(r.PostFormValue("repo_id"), 10, 64)
 	if err != nil {
-		s.renderDashboard(w, r, cu, http.StatusBadRequest, "请选择一个仓库", "", "")
+		s.renderDashboard(w, r, cu, http.StatusBadRequest, "请选择一个仓库", "")
 		return
 	}
 	repo, err := s.st.RepoByID(r.Context(), repoID)
 	if err != nil || repo.OwnerID != cu.User.ID {
-		s.renderDashboard(w, r, cu, http.StatusNotFound, "仓库不存在", "", "")
+		s.renderDashboard(w, r, cu, http.StatusNotFound, "仓库不存在", "")
 		return
 	}
 
 	password := strings.TrimSpace(r.PostFormValue("password"))
 	if password != "" && (len([]rune(password)) < 4 || len([]rune(password)) > 64) {
-		s.renderDashboard(w, r, cu, http.StatusBadRequest, "密码长度需在 4 到 64 个字符之间", "", "")
+		s.renderDashboard(w, r, cu, http.StatusBadRequest, "密码长度需在 4 到 64 个字符之间", "")
 		return
 	}
 
@@ -205,7 +205,7 @@ func (s *Server) createShare(w http.ResponseWriter, r *http.Request) {
 	switch days {
 	case 0, 7, 30, 60, 90:
 	default:
-		s.renderDashboard(w, r, cu, http.StatusBadRequest, "有效期只能选择预设值", "", "")
+		s.renderDashboard(w, r, cu, http.StatusBadRequest, "有效期只能选择预设值", "")
 		return
 	}
 	var expiresAt *time.Time
@@ -214,20 +214,26 @@ func (s *Server) createShare(w http.ResponseWriter, r *http.Request) {
 		expiresAt = &t
 	}
 
-	var hash string
+	var hash, encrypted string
 	if password != "" {
 		hash, err = auth.HashPassword(password)
 		if err != nil {
 			slog.Error("hash share password", "err", err)
-			s.renderDashboard(w, r, cu, http.StatusInternalServerError, "创建分享失败", "", "")
+			s.renderDashboard(w, r, cu, http.StatusInternalServerError, "创建分享失败", "")
+			return
+		}
+		encrypted, err = auth.EncryptSecret(s.cfg.Secret, password)
+		if err != nil {
+			slog.Error("encrypt share password", "err", err)
+			s.renderDashboard(w, r, cu, http.StatusInternalServerError, "创建分享失败", "")
 			return
 		}
 	}
 
-	share, err := s.insertShare(r.Context(), repo.ID, hash, expiresAt)
+	share, err := s.insertShare(r.Context(), repo.ID, hash, encrypted, expiresAt)
 	if err != nil {
 		slog.Error("create share", "err", err)
-		s.renderDashboard(w, r, cu, http.StatusInternalServerError, "创建分享失败", "", "")
+		s.renderDashboard(w, r, cu, http.StatusInternalServerError, "创建分享失败", "")
 		return
 	}
 
@@ -236,7 +242,7 @@ func (s *Server) createShare(w http.ResponseWriter, r *http.Request) {
 	if password != "" {
 		full += "#p=" + url.PathEscape(password)
 	}
-	s.renderDashboard(w, r, cu, http.StatusOK, "", full, link)
+	s.renderDashboard(w, r, cu, http.StatusOK, "", full)
 }
 
 func (s *Server) revokeShare(w http.ResponseWriter, r *http.Request) {
@@ -256,14 +262,14 @@ func (s *Server) revokeShare(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/dashboard", http.StatusSeeOther)
 }
 
-func (s *Server) insertShare(ctx context.Context, repoID int64, passwordHash string, expiresAt *time.Time) (*store.Share, error) {
+func (s *Server) insertShare(ctx context.Context, repoID int64, passwordHash, passwordEnc string, expiresAt *time.Time) (*store.Share, error) {
 	for i := 0; i < 4; i++ {
 		buf := make([]byte, 16)
 		if _, err := rand.Read(buf); err != nil {
 			return nil, err
 		}
 		id := base64.RawURLEncoding.EncodeToString(buf)
-		share, err := s.st.CreateShare(ctx, id, repoID, passwordHash, expiresAt)
+		share, err := s.st.CreateShare(ctx, id, repoID, passwordHash, passwordEnc, expiresAt)
 		if err == nil {
 			return share, nil
 		}
@@ -351,7 +357,7 @@ func (s *Server) shareRows(shares []store.Share) []shareRow {
 		if sh.ExpiresAt != nil {
 			expires = sh.ExpiresAt.Format("2006-01-02")
 		}
-		rows = append(rows, shareRow{
+		row := shareRow{
 			ID:        sh.ID,
 			RepoName:  sh.RepoName,
 			Link:      s.shareLink(sh.ID),
@@ -359,7 +365,16 @@ func (s *Server) shareRows(shares []store.Share) []shareRow {
 			Expires:   expires,
 			Views:     sh.ViewCount,
 			CanRevoke: status == "有效",
-		})
+		}
+		if sh.PasswordEnc.Valid {
+			password, err := auth.DecryptSecret(s.cfg.Secret, sh.PasswordEnc.String)
+			if err != nil {
+				slog.Warn("decrypt share password", "share", sh.ID, "err", err)
+			} else if password != "" {
+				row.Link += "#p=" + url.PathEscape(password)
+			}
+		}
+		rows = append(rows, row)
 	}
 	return rows
 }
