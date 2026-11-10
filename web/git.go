@@ -124,6 +124,7 @@ func (s *Server) serveGit(w http.ResponseWriter, r *http.Request, suffix string)
 	}
 }
 
+// gitUser 从 HTTP Basic Auth 中解析用户名与推送令牌，令牌归属校验通过后返回用户。
 func (s *Server) gitUser(r *http.Request) (*store.User, bool) {
 	username, secret, ok := r.BasicAuth()
 	if !ok || username == "" || secret == "" {

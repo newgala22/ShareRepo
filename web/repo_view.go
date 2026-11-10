@@ -148,6 +148,7 @@ func (s *Server) repoTree(w http.ResponseWriter, r *http.Request) {
 	s.renderTree(w, r, v, true)
 }
 
+// renderTree 渲染仓库文件树；路径指向文件时改为渲染文件内容，仓库根目录还会附加 README。
 func (s *Server) renderTree(w http.ResponseWriter, r *http.Request, v *viewer, isOwner bool) {
 	repo, view := v.Repo, v.View
 	ref := r.PathValue("ref")
@@ -210,6 +211,7 @@ func (s *Server) repoRaw(w http.ResponseWriter, r *http.Request) {
 	s.renderRaw(w, r, v)
 }
 
+// renderRaw 输出原始文件内容：文本以内联形式预览，二进制以附件流形式下载。
 func (s *Server) renderRaw(w http.ResponseWriter, r *http.Request, v *viewer) {
 	view := v.View
 	ref := r.PathValue("ref")
@@ -257,6 +259,7 @@ func (s *Server) repoCommits(w http.ResponseWriter, r *http.Request) {
 	s.renderCommits(w, r, v)
 }
 
+// renderCommits 分页展示某个 ref 的提交列表。
 func (s *Server) renderCommits(w http.ResponseWriter, r *http.Request, v *viewer) {
 	repo, view := v.Repo, v.View
 	ref := r.PathValue("ref")
@@ -305,6 +308,7 @@ func (s *Server) repoCommit(w http.ResponseWriter, r *http.Request) {
 	s.renderCommit(w, r, v)
 }
 
+// renderCommit 展示单次提交详情，并通过 git CLI 生成 diff（合并提交不生成）。
 func (s *Server) renderCommit(w http.ResponseWriter, r *http.Request, v *viewer) {
 	repo, view := v.Repo, v.View
 	sha := r.PathValue("sha")
@@ -345,6 +349,7 @@ func (s *Server) renderCommit(w http.ResponseWriter, r *http.Request, v *viewer)
 	s.rn.render(w, http.StatusOK, "commit", d)
 }
 
+// ownerView 解析 {owner}/{repo} 路由，仅允许仓库所有者访问私有页面。
 func (s *Server) ownerView(w http.ResponseWriter, r *http.Request) (*viewer, bool) {
 	owner := r.PathValue("owner")
 	name := strings.TrimSuffix(r.PathValue("repo"), ".git")
@@ -425,6 +430,7 @@ func (v *repoView) header(repo *store.Repo, ref, active string) repoHeader {
 	return h
 }
 
+// buildCrumbs 根据当前路径逐级生成面包屑导航。
 func buildCrumbs(repo *store.Repo, view *repoView, ref, path string) []crumb {
 	crumbs := []crumb{{Name: repo.Name, Link: view.treeLink(ref, "")}}
 	if path == "" {
@@ -441,6 +447,7 @@ func buildCrumbs(repo *store.Repo, view *repoView, ref, path string) []crumb {
 	return crumbs
 }
 
+// readmeContent 在目录条目中查找 README.md / README.markdown 并读取其内容。
 func readmeContent(repo *git.Repository, commit *object.Commit, entries []gitread.Entry) ([]byte, bool) {
 	for _, e := range entries {
 		if e.IsDir {
@@ -458,6 +465,7 @@ func readmeContent(repo *git.Repository, commit *object.Commit, entries []gitrea
 	return nil, false
 }
 
+// buildFileView 决定文件如何展示：过大或二进制时只标记，文本则做语法高亮。
 func buildFileView(content []byte, name, backLink, rawLink string) *fileViewData {
 	fv := &fileViewData{
 		SizeText: formatBytes(len(content)),
@@ -478,6 +486,7 @@ func buildFileView(content []byte, name, backLink, rawLink string) *fileViewData
 	return fv
 }
 
+// parseDiff 把统一 diff 文本按行分类（元信息、hunk、增删、上下文），供模板着色。
 func parseDiff(text string) []diffLine {
 	text = strings.TrimRight(text, "\n")
 	if text == "" {
@@ -511,6 +520,7 @@ func parseDiff(text string) []diffLine {
 	return lines
 }
 
+// renderMarkdown 把 Markdown 渲染为 HTML，并用 bluemonday 清洗后再输出，避免 XSS。
 func renderMarkdown(src []byte) template.HTML {
 	var buf bytes.Buffer
 	if err := markdown.Convert(src, &buf); err != nil {
@@ -527,6 +537,7 @@ func parsePage(raw string) int {
 	return page
 }
 
+// cleanRepoPath 清理用户传入的仓库内路径：去掉首尾斜杠、空段与 "."，遇到 ".." 直接拒绝。
 func cleanRepoPath(p string) string {
 	p = strings.TrimSpace(p)
 	p = strings.Trim(p, "/")

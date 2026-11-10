@@ -27,6 +27,7 @@ func (s *Server) settingsTokens(w http.ResponseWriter, r *http.Request) {
 	s.renderSettings(w, r, cu, http.StatusOK, "")
 }
 
+// createPushToken 生成新的推送令牌，明文只在此次响应中展示，数据库仅保存哈希。
 func (s *Server) createPushToken(w http.ResponseWriter, r *http.Request) {
 	cu := s.requireUser(w, r)
 	if cu == nil {
@@ -101,6 +102,7 @@ func (s *Server) renderSettings(w http.ResponseWriter, r *http.Request, cu *curr
 	s.rn.render(w, status, "settings", d)
 }
 
+// newPushToken 生成 ohp_ 前缀的随机推送令牌，并返回明文与哈希。
 func newPushToken() (raw, hash string, err error) {
 	buf := make([]byte, 32)
 	if _, err := rand.Read(buf); err != nil {

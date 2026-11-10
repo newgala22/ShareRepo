@@ -23,6 +23,7 @@ type renderer struct {
 	pages map[string]*template.Template
 }
 
+// newRenderer 为每个页面单独解析「布局 + 局部模板 + 页面模板」，避免不同页面的模板块互相覆盖。
 func newRenderer() (*renderer, error) {
 	r := &renderer{pages: make(map[string]*template.Template, len(pageNames))}
 	for _, page := range pageNames {
@@ -40,6 +41,7 @@ func newRenderer() (*renderer, error) {
 	return r, nil
 }
 
+// render 输出指定页面；页面名未知或模板执行失败时记录日志并返回错误状态。
 func (r *renderer) render(w http.ResponseWriter, status int, page string, data any) {
 	t, ok := r.pages[page]
 	if !ok {

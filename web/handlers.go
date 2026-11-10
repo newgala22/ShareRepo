@@ -57,6 +57,7 @@ func (s *Server) registerPage(w http.ResponseWriter, r *http.Request) {
 	s.rn.render(w, http.StatusOK, "register", s.newPage(r, "注册"))
 }
 
+// registerPost 处理邮箱注册：校验输入、分配唯一用户名、写入用户并直接建立登录会话。
 func (s *Server) registerPost(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		s.rn.render(w, http.StatusBadRequest, "register", s.pageWithError(r, "注册", "请求格式不正确"))
@@ -127,6 +128,7 @@ func (s *Server) loginPage(w http.ResponseWriter, r *http.Request) {
 	s.rn.render(w, http.StatusOK, "login", s.newPage(r, "登录"))
 }
 
+// loginPost 校验邮箱与密码，成功后在响应中写入会话 Cookie。
 func (s *Server) loginPost(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		s.rn.render(w, http.StatusBadRequest, "login", s.pageWithError(r, "登录", "请求格式不正确"))
@@ -182,6 +184,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 	s.renderDashboard(w, r, cu, http.StatusOK, "", "")
 }
 
+// createRepo 先写入仓库记录再初始化裸仓库，初始化失败时回滚数据库记录。
 func (s *Server) createRepo(w http.ResponseWriter, r *http.Request) {
 	cu := s.requireUser(w, r)
 	if cu == nil {
@@ -221,6 +224,7 @@ func (s *Server) notFound(w http.ResponseWriter, r *http.Request) {
 	s.rn.render(w, http.StatusNotFound, "notfound", s.newPage(r, "页面不存在"))
 }
 
+// requireUser 返回当前登录用户；未登录时重定向到登录页并返回 nil。
 func (s *Server) requireUser(w http.ResponseWriter, r *http.Request) *currentUser {
 	cu := currentUserFrom(r.Context())
 	if cu == nil {
@@ -230,6 +234,7 @@ func (s *Server) requireUser(w http.ResponseWriter, r *http.Request) *currentUse
 	return cu
 }
 
+// checkCSRF 以常量时间比较表单中的 csrf 字段与会话中的 CSRF Token。
 func (s *Server) checkCSRF(r *http.Request) bool {
 	cu := currentUserFrom(r.Context())
 	if cu == nil {
@@ -276,6 +281,7 @@ func (s *Server) allocateUsername(ctx context.Context, email string) (string, er
 	return s.allocateUsernameBase(ctx, normalizeUsername(email))
 }
 
+// allocateUsernameBase 清洗候选用户名，必要时追加数字后缀，直到找到未被占用的名字。
 func (s *Server) allocateUsernameBase(ctx context.Context, base string) (string, error) {
 	base = sanitizeUsername(base)
 	for i := 0; i < 50; i++ {
@@ -302,6 +308,7 @@ func normalizeUsername(email string) string {
 	return sanitizeUsername(base)
 }
 
+// sanitizeUsername 把任意字符串规整为合法用户名：仅保留小写字母与数字，点/下划线/连字符统一为连字符。
 func sanitizeUsername(base string) string {
 	base = strings.ToLower(base)
 	var b strings.Builder
@@ -323,6 +330,7 @@ func sanitizeUsername(base string) string {
 	return out
 }
 
+// validEmail 校验邮箱格式，并拒绝包含空白字符或超长地址。
 func validEmail(email string) bool {
 	if len(email) > 254 || strings.ContainsAny(email, " \t\r\n") {
 		return false

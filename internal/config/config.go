@@ -17,6 +17,7 @@ type Config struct {
 	SessionSecure      bool
 }
 
+// Load 从环境变量读取配置，未设置的项使用默认值；BaseURL 为 https 时自动启用安全 Cookie。
 func Load() Config {
 	base := strings.TrimRight(getenv("SHAREREPO_BASE_URL", "http://localhost:8080"), "/")
 	return Config{

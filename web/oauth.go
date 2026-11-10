@@ -52,6 +52,7 @@ type githubEmail struct {
 	Verified bool   `json:"verified"`
 }
 
+// githubStart 生成 state 写入 Cookie，并把用户重定向到 GitHub 授权页。
 func (s *Server) githubStart(w http.ResponseWriter, r *http.Request) {
 	if !s.githubConfigured() {
 		s.oauthError(w, r, http.StatusNotImplemented,
@@ -85,6 +86,7 @@ func (s *Server) githubStart(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, githubAuthorizeURL+"?"+query.Encode(), http.StatusSeeOther)
 }
 
+// githubCallback 校验 state 后换取 access token，拉取 GitHub 用户信息并登录或创建本地账号。
 func (s *Server) githubCallback(w http.ResponseWriter, r *http.Request) {
 	if !s.githubConfigured() {
 		s.oauthError(w, r, http.StatusNotImplemented,
@@ -151,6 +153,7 @@ func (s *Server) githubCallback(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/dashboard", http.StatusSeeOther)
 }
 
+// resolveGithubUser 按「身份绑定 → 同邮箱账号 → 新建账号」的顺序解析 GitHub 用户。
 func (s *Server) resolveGithubUser(ctx context.Context, providerID, email string, gh githubUser) (*store.User, error) {
 	identity, err := s.st.IdentityByProvider(ctx, "github", providerID)
 	if err == nil {
@@ -189,6 +192,7 @@ func (s *Server) resolveGithubUser(ctx context.Context, providerID, email string
 	return user, nil
 }
 
+// exchangeGithubCode 用授权码向 GitHub 换取 access token。
 func (s *Server) exchangeGithubCode(ctx context.Context, code string) (string, error) {
 	form := url.Values{}
 	form.Set("client_id", s.cfg.GitHubClientID)
@@ -237,6 +241,7 @@ func (s *Server) fetchGithubUser(ctx context.Context, token string) (githubUser,
 	return user, err
 }
 
+// fetchGithubEmail 优先返回主邮箱且已验证的地址，否则回退到任意已验证邮箱。
 func (s *Server) fetchGithubEmail(ctx context.Context, token string) (string, error) {
 	var emails []githubEmail
 	if err := s.githubGet(ctx, token, "/user/emails", &emails); err != nil {
@@ -256,6 +261,7 @@ func (s *Server) fetchGithubEmail(ctx context.Context, token string) (string, er
 	return "", nil
 }
 
+// githubGet 带用户 token 调用 GitHub API，并把 JSON 响应解码到 out。
 func (s *Server) githubGet(ctx context.Context, token, path string, out any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, githubAPIBase+path, nil)
 	if err != nil {

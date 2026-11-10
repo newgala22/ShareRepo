@@ -8,6 +8,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
+// Open 以 WAL 模式打开 SQLite（单写连接），并执行建表与增量迁移。
 func Open(path string) (*sql.DB, error) {
 	dsn := fmt.Sprintf(
 		"file:%s?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)",
@@ -91,6 +92,7 @@ CREATE TABLE IF NOT EXISTS shares (
 CREATE INDEX IF NOT EXISTS shares_repo_id ON shares(repo_id);
 `
 
+// migrate 建表并对旧版本数据库做增量迁移，保证已有数据可平滑升级。
 func migrate(conn *sql.DB) error {
 	if _, err := conn.Exec(schema); err != nil {
 		return fmt.Errorf("migrate: %w", err)
@@ -107,6 +109,7 @@ func migrate(conn *sql.DB) error {
 	return nil
 }
 
+// addColumn 通过 PRAGMA table_info 检查列是否已存在，不存在时才执行 ALTER TABLE。
 func addColumn(conn *sql.DB, table, column, columnType string) error {
 	rows, err := conn.Query("PRAGMA table_info(" + table + ")")
 	if err != nil {

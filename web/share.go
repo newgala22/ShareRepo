@@ -39,6 +39,7 @@ type shareRow struct {
 	CanRevoke bool
 }
 
+// shareGate 处理分享入口：分享无效时展示失效页，需要密码且未解锁时渲染密码输入页，否则跳转到文件树。
 func (s *Server) shareGate(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	share, err := s.st.ShareByID(r.Context(), id)
@@ -59,6 +60,7 @@ func (s *Server) shareGate(w http.ResponseWriter, r *http.Request) {
 	s.rn.render(w, http.StatusOK, "gate", d)
 }
 
+// shareUnlock 校验分享密码，成功后写入解锁 Cookie；fetch 请求返回 JSON，普通表单提交则重定向。
 func (s *Server) shareUnlock(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	wantsJSON := r.Header.Get("X-Requested-With") == "fetch"
@@ -142,6 +144,7 @@ func (s *Server) shareCommit(w http.ResponseWriter, r *http.Request) {
 	s.renderCommit(w, r, v)
 }
 
+// shareView 是分享阅读页的统一入口：校验分享状态与解锁 Cookie，并构造只读视图。
 func (s *Server) shareView(w http.ResponseWriter, r *http.Request) (*viewer, bool) {
 	id := r.PathValue("id")
 	share, err := s.st.ShareByID(r.Context(), id)
@@ -171,6 +174,7 @@ func (s *Server) shareView(w http.ResponseWriter, r *http.Request) (*viewer, boo
 	return &viewer{Repo: repo, View: view}, true
 }
 
+// createShare 为当前用户的仓库创建分享，可选密码与有效期；密码既存 argon2 哈希用于校验，也存可解密副本用于展示。
 func (s *Server) createShare(w http.ResponseWriter, r *http.Request) {
 	cu := s.requireUser(w, r)
 	if cu == nil {
@@ -262,6 +266,7 @@ func (s *Server) revokeShare(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/dashboard", http.StatusSeeOther)
 }
 
+// insertShare 生成随机分享 ID 并写入数据库，ID 冲突（UNIQUE）时重新生成。
 func (s *Server) insertShare(ctx context.Context, repoID int64, passwordHash, passwordEnc string, expiresAt *time.Time) (*store.Share, error) {
 	for i := 0; i < 4; i++ {
 		buf := make([]byte, 16)
@@ -280,6 +285,7 @@ func (s *Server) insertShare(ctx context.Context, repoID int64, passwordHash, pa
 	return nil, errors.New("cannot allocate share id")
 }
 
+// setShareCookie 写入分享解锁 Cookie，有效期取 12 小时与分享剩余时间的较小值。
 func (s *Server) setShareCookie(w http.ResponseWriter, share *store.Share) {
 	ttl := 12 * time.Hour
 	if share.ExpiresAt != nil {
@@ -303,6 +309,7 @@ func (s *Server) setShareCookie(w http.ResponseWriter, share *store.Share) {
 	})
 }
 
+// shareCookieValid 校验解锁 Cookie 的签名与过期时间，防止伪造或篡改。
 func (s *Server) shareCookieValid(r *http.Request, share *store.Share) bool {
 	cookie, err := r.Cookie(shareCookieName)
 	if err != nil {
@@ -322,12 +329,14 @@ func (s *Server) shareCookieValid(r *http.Request, share *store.Share) bool {
 	return subtle.ConstantTimeCompare([]byte(cookie.Value[dot+1:]), []byte(expected)) == 1
 }
 
+// signShareCookie 用服务端密钥对「分享 ID + 过期时间」做 HMAC-SHA256 签名。
 func signShareCookie(secret, shareID string, exp int64) string {
 	mac := hmac.New(sha256.New, []byte(secret))
 	mac.Write([]byte(shareID + "|" + strconv.FormatInt(exp, 10)))
 	return strconv.FormatInt(exp, 10) + "." + hex.EncodeToString(mac.Sum(nil))
 }
 
+// shareActive 判断分享是否仍可访问：未被撤销且未过期。
 func shareActive(share *store.Share) bool {
 	if share.RevokedAt != nil {
 		return false
@@ -343,6 +352,7 @@ func (s *Server) shareLink(id string) string {
 	return s.cfg.BaseURL + "/s/" + url.PathEscape(id)
 }
 
+// shareRows 把分享记录转换为控制台列表行，并拼出带密码的完整链接。
 func (s *Server) shareRows(shares []store.Share) []shareRow {
 	now := time.Now()
 	rows := make([]shareRow, 0, len(shares))

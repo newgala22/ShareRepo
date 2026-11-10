@@ -18,6 +18,7 @@ import (
 	"sharerepo/web"
 )
 
+// main 加载配置、打开数据库与仓库存储，启动 HTTP 服务，并在收到 SIGINT/SIGTERM 时优雅退出。
 func main() {
 	cfg := config.Load()
 

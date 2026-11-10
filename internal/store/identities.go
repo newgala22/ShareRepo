@@ -14,6 +14,7 @@ type Identity struct {
 	ProviderID string
 }
 
+// IdentityByProvider 按第三方提供方与外部 ID 查询已绑定的本地账号。
 func (s *Store) IdentityByProvider(ctx context.Context, provider, providerID string) (*Identity, error) {
 	var identity Identity
 	err := s.db.QueryRowContext(ctx,
@@ -30,6 +31,7 @@ func (s *Store) IdentityByProvider(ctx context.Context, provider, providerID str
 	return &identity, nil
 }
 
+// CreateIdentity 建立第三方账号与本地用户的绑定关系。
 func (s *Store) CreateIdentity(ctx context.Context, userID int64, provider, providerID string) error {
 	_, err := s.db.ExecContext(ctx,
 		`INSERT INTO identities (user_id, provider, provider_id) VALUES (?, ?, ?)`,

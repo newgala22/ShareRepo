@@ -33,6 +33,7 @@ func HashPassword(password string) (string, error) {
 	), nil
 }
 
+// VerifyPassword 按存储的 argon2id 参数重新计算哈希，并以常量时间比较，避免时序攻击。
 func VerifyPassword(encoded, password string) bool {
 	parts := strings.Split(encoded, "$")
 	if len(parts) != 6 || parts[1] != "argon2id" {

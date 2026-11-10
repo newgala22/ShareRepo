@@ -24,6 +24,7 @@ func EncryptSecret(secret, plaintext string) (string, error) {
 	return base64.RawStdEncoding.EncodeToString(sealed), nil
 }
 
+// DecryptSecret 解密 EncryptSecret 生成的数据；密钥或密文不匹配时返回错误。
 func DecryptSecret(secret, encoded string) (string, error) {
 	gcm, err := secretAEAD(secret)
 	if err != nil {
@@ -43,6 +44,7 @@ func DecryptSecret(secret, encoded string) (string, error) {
 	return string(plain), nil
 }
 
+// secretAEAD 由服务端密钥派生 AES-256-GCM，用于分享密码的可逆加密。
 func secretAEAD(secret string) (cipher.AEAD, error) {
 	if secret == "" {
 		return nil, errors.New("empty secret")

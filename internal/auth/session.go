@@ -34,6 +34,7 @@ func newToken() (string, error) {
 	return base64.RawURLEncoding.EncodeToString(buf), nil
 }
 
+// tokenHash 计算令牌的 SHA-256；数据库只存哈希，避免明文令牌泄漏后被直接使用。
 func tokenHash(token string) string {
 	sum := sha256.Sum256([]byte(token))
 	return hex.EncodeToString(sum[:])
@@ -44,6 +45,7 @@ func HashToken(token string) string {
 	return tokenHash(token)
 }
 
+// CreateSession 生成随机会话 Token 与 CSRF Token，入库后把会话 Cookie 写入响应。
 func CreateSession(ctx context.Context, db *sql.DB, w http.ResponseWriter, userID int64, secure bool) (*Session, error) {
 	token, err := newToken()
 	if err != nil {
@@ -73,6 +75,7 @@ func CreateSession(ctx context.Context, db *sql.DB, w http.ResponseWriter, userI
 	return &Session{Token: token, UserID: userID, CSRF: csrf, ExpiresAt: expires}, nil
 }
 
+// LoadSession 根据 Cookie 查找会话；过期会话会被删除并视为未登录。
 func LoadSession(ctx context.Context, db *sql.DB, r *http.Request) (*Session, error) {
 	cookie, err := r.Cookie(CookieName)
 	if err != nil || cookie.Value == "" {
@@ -105,6 +108,7 @@ func LoadSession(ctx context.Context, db *sql.DB, r *http.Request) (*Session, er
 	}, nil
 }
 
+// DeleteSession 删除数据库中的会话，并让浏览器上的会话 Cookie 立即失效。
 func DeleteSession(ctx context.Context, db *sql.DB, w http.ResponseWriter, r *http.Request) {
 	cookie, err := r.Cookie(CookieName)
 	if err == nil && cookie.Value != "" {

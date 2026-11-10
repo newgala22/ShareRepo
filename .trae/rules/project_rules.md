@@ -25,4 +25,4 @@
 - 不提交 `.env`、`sharerepo.db*`、`repos/` 下的实际仓库数据。
 
 ## 其他
-- 代码更改后生成一条精简的commit message
+- 代码更改后生成一条英文的精简的commit message

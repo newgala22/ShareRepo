@@ -37,10 +37,12 @@ type CommitInfo struct {
 	IsMerge bool
 }
 
+// Open 打开磁盘上的裸仓库。
 func Open(dir string) (*git.Repository, error) {
 	return git.PlainOpen(dir)
 }
 
+// ResolveCommit 把 ref（分支、标签或 SHA）解析为提交对象，ref 为空时使用 HEAD。
 func ResolveCommit(repo *git.Repository, ref string) (*object.Commit, error) {
 	if ref == "" {
 		ref = "HEAD"
@@ -52,6 +54,7 @@ func ResolveCommit(repo *git.Repository, ref string) (*object.Commit, error) {
 	return repo.CommitObject(*hash)
 }
 
+// DirEntries 列出指定目录下的条目，目录优先并按名称不区分大小写排序。
 func DirEntries(repo *git.Repository, commit *object.Commit, dir string) ([]Entry, error) {
 	tree, err := commit.Tree()
 	if err != nil {
@@ -80,6 +83,7 @@ func DirEntries(repo *git.Repository, commit *object.Commit, dir string) ([]Entr
 	return entries, nil
 }
 
+// ReadFile 读取提交中指定路径的文件内容。
 func ReadFile(repo *git.Repository, commit *object.Commit, path string) ([]byte, error) {
 	tree, err := commit.Tree()
 	if err != nil {
@@ -96,6 +100,7 @@ func ReadFile(repo *git.Repository, commit *object.Commit, path string) ([]byte,
 	return []byte(content), nil
 }
 
+// IsBinary 根据扩展名或内容中的 NUL 字节判断文件是否为二进制。
 func IsBinary(name string, content []byte) bool {
 	switch strings.ToLower(name) {
 	case "png", "jpg", "jpeg", "gif", "webp", "ico", "pdf", "zip", "gz", "tar", "woff", "woff2", "ttf", "otf":
@@ -109,6 +114,7 @@ func IsBinary(name string, content []byte) bool {
 	return bytes.ContainsRune(content, 0)
 }
 
+// Log 按提交时间倒序分页读取提交，返回当前页数据以及是否还有下一页。
 func Log(repo *git.Repository, ref string, page, size int) ([]CommitInfo, bool, error) {
 	commit, err := ResolveCommit(repo, ref)
 	if err != nil {
@@ -148,6 +154,7 @@ func Log(repo *git.Repository, ref string, page, size int) ([]CommitInfo, bool, 
 	return commits, hasMore, nil
 }
 
+// Commit 解析 ref 并返回单个提交的摘要信息。
 func Commit(repo *git.Repository, ref string) (*CommitInfo, error) {
 	c, err := ResolveCommit(repo, ref)
 	if err != nil {
@@ -157,6 +164,7 @@ func Commit(repo *git.Repository, ref string) (*CommitInfo, error) {
 	return &info, nil
 }
 
+// commitInfo 把 go-git 的提交对象转换为页面展示所需的摘要结构。
 func commitInfo(c *object.Commit) CommitInfo {
 	subject := strings.TrimSpace(strings.SplitN(c.Message, "\n", 2)[0])
 	parents := c.Parents()

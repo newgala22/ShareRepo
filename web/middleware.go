@@ -23,6 +23,7 @@ func currentUserFrom(ctx context.Context) *currentUser {
 	return cu
 }
 
+// withSession 注入安全响应头、限制请求体大小，并把当前登录用户写入请求上下文供后续 handler 使用。
 func (s *Server) withSession(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")

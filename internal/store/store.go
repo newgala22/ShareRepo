@@ -38,6 +38,7 @@ func New(db *sql.DB) *Store {
 	return &Store{db: db}
 }
 
+// CreateUser 写入邮箱注册用户并返回带自增 ID 的完整记录。
 func (s *Store) CreateUser(ctx context.Context, username, email, displayName, passwordHash string) (*User, error) {
 	res, err := s.db.ExecContext(ctx,
 		`INSERT INTO users (username, email, display_name, password_hash, created_at) VALUES (?, ?, ?, ?, ?)`,
@@ -60,6 +61,7 @@ func (s *Store) CreateUser(ctx context.Context, username, email, displayName, pa
 	}, nil
 }
 
+// UserByEmail 按邮箱查询用户，不存在时返回 ErrNotFound。
 func (s *Store) UserByEmail(ctx context.Context, email string) (*User, error) {
 	row := s.db.QueryRowContext(ctx,
 		`SELECT id, username, email, display_name, password_hash, avatar_url, created_at
@@ -71,6 +73,7 @@ func (s *Store) UserByEmail(ctx context.Context, email string) (*User, error) {
 	return u, err
 }
 
+// UserByID 按主键查询用户，不存在时返回 ErrNotFound。
 func (s *Store) UserByID(ctx context.Context, id int64) (*User, error) {
 	row := s.db.QueryRowContext(ctx,
 		`SELECT id, username, email, display_name, password_hash, avatar_url, created_at
@@ -82,6 +85,7 @@ func (s *Store) UserByID(ctx context.Context, id int64) (*User, error) {
 	return u, err
 }
 
+// UsernameTaken 判断用户名是否已被占用，用于注册时分配唯一用户名。
 func (s *Store) UsernameTaken(ctx context.Context, username string) (bool, error) {
 	var exists int
 	err := s.db.QueryRowContext(ctx,
@@ -92,6 +96,7 @@ func (s *Store) UsernameTaken(ctx context.Context, username string) (bool, error
 	return exists == 1, nil
 }
 
+// CreateRepo 创建仓库记录，默认分支固定为 main；磁盘上的裸仓库由 gitstore 初始化。
 func (s *Store) CreateRepo(ctx context.Context, ownerID int64, name string) (*Repo, error) {
 	res, err := s.db.ExecContext(ctx,
 		`INSERT INTO repos (owner_id, name, default_branch, created_at) VALUES (?, ?, 'main', ?)`,
@@ -118,6 +123,7 @@ func (s *Store) DeleteRepo(ctx context.Context, id int64) error {
 	return err
 }
 
+// ListRepos 列出某个用户拥有的仓库，按创建时间倒序。
 func (s *Store) ListRepos(ctx context.Context, ownerID int64) ([]Repo, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT r.id, r.owner_id, r.name, r.default_branch, r.size_bytes, r.created_at, u.username
@@ -141,6 +147,7 @@ func (s *Store) ListRepos(ctx context.Context, ownerID int64) ([]Repo, error) {
 	return repos, rows.Err()
 }
 
+// RepoByOwnerAndName 按用户名与仓库名查询仓库，不存在时返回 ErrNotFound。
 func (s *Store) RepoByOwnerAndName(ctx context.Context, owner, name string) (*Repo, error) {
 	row := s.db.QueryRowContext(ctx,
 		`SELECT r.id, r.owner_id, r.name, r.default_branch, r.size_bytes, r.created_at, u.username

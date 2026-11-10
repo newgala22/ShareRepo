@@ -21,6 +21,7 @@ type Share struct {
 	DefaultBranch string
 }
 
+// RepoByID 按主键查询仓库，不存在时返回 ErrNotFound。
 func (s *Store) RepoByID(ctx context.Context, id int64) (*Repo, error) {
 	row := s.db.QueryRowContext(ctx,
 		`SELECT r.id, r.owner_id, r.name, r.default_branch, r.size_bytes, r.created_at, u.username
@@ -33,6 +34,7 @@ func (s *Store) RepoByID(ctx context.Context, id int64) (*Repo, error) {
 	return r, err
 }
 
+// CreateShare 写入分享记录；密码哈希用于校验，加密明文用于回显，空字符串表示无密码。
 func (s *Store) CreateShare(ctx context.Context, id string, repoID int64, passwordHash, passwordEnc string, expiresAt *time.Time) (*Share, error) {
 	var password sql.NullString
 	if passwordHash != "" {
@@ -64,6 +66,7 @@ func (s *Store) CreateShare(ctx context.Context, id string, repoID int64, passwo
 	}, nil
 }
 
+// ShareByID 按分享 ID 查询分享，并带出所属仓库名称与默认分支。
 func (s *Store) ShareByID(ctx context.Context, id string) (*Share, error) {
 	row := s.db.QueryRowContext(ctx,
 		`SELECT s.id, s.repo_id, s.password_hash, s.password_enc, s.expires_at, s.revoked_at,
@@ -77,6 +80,7 @@ func (s *Store) ShareByID(ctx context.Context, id string) (*Share, error) {
 	return share, err
 }
 
+// ListSharesByOwner 列出某个用户名下所有仓库的分享，按创建时间倒序。
 func (s *Store) ListSharesByOwner(ctx context.Context, ownerID int64) ([]Share, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT s.id, s.repo_id, s.password_hash, s.password_enc, s.expires_at, s.revoked_at,
@@ -99,6 +103,7 @@ func (s *Store) ListSharesByOwner(ctx context.Context, ownerID int64) ([]Share, 
 	return shares, rows.Err()
 }
 
+// RevokeShare 撤销分享，并在 SQL 中校验该分享属于指定用户，避免越权撤销。
 func (s *Store) RevokeShare(ctx context.Context, ownerID int64, id string) (bool, error) {
 	res, err := s.db.ExecContext(ctx,
 		`UPDATE shares SET revoked_at = ?
@@ -111,6 +116,7 @@ func (s *Store) RevokeShare(ctx context.Context, ownerID int64, id string) (bool
 	return n > 0, err
 }
 
+// TouchShareView 累加分享访问计数并记录最近访问时间。
 func (s *Store) TouchShareView(ctx context.Context, id string) error {
 	_, err := s.db.ExecContext(ctx,
 		`UPDATE shares SET view_count = view_count + 1, last_view_at = ? WHERE id = ?`,
