@@ -110,6 +110,7 @@ type latestCommitView struct {
 type fileViewData struct {
 	HTML     template.HTML
 	Binary   bool
+	Markdown bool
 	TooLarge bool
 	SizeText string
 	RawLink  string
@@ -264,7 +265,13 @@ func (s *Server) renderTree(w http.ResponseWriter, r *http.Request, v *viewer, i
 			return
 		}
 		d.Crumbs = buildCrumbs(repo, view, ref, path)
-		d.File = buildFileView(content, baseName(path), view.treeLink(ref, parentPath(path)), view.rawLink(ref, path))
+		fv := buildFileView(content, baseName(path), view.treeLink(ref, parentPath(path)), view.rawLink(ref, path))
+		// Markdown 文件与 README 一样渲染为 HTML，而不是以源码形式做语法高亮。
+		if isMarkdownFile(path) && !fv.Binary && !fv.TooLarge {
+			fv.HTML = renderMarkdown(content, view, ref)
+			fv.Markdown = true
+		}
+		d.File = fv
 	}
 
 	s.rn.render(w, http.StatusOK, "tree", d)
@@ -529,6 +536,15 @@ func buildCrumbs(repo *store.Repo, view *repoView, ref, path string) []crumb {
 		crumbs = append(crumbs, crumb{Name: part, Link: view.treeLink(ref, acc)})
 	}
 	return crumbs
+}
+
+// isMarkdownFile 判断路径是否是可渲染的 Markdown 文件。
+func isMarkdownFile(p string) bool {
+	switch strings.ToLower(filepath.Ext(p)) {
+	case ".md", ".markdown":
+		return true
+	}
+	return false
 }
 
 // readmeContent 在目录条目中查找 README.md / README.markdown 并读取其内容。

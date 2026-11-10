@@ -70,6 +70,8 @@ git push sharerepo main</pre>
 <div class="notice">二进制文件，不提供在线预览。</div>
 {{else if .File.TooLarge}}
 <div class="notice">文件超过 1 MB，不提供在线预览，请下载原始文件。</div>
+{{else if .File.Markdown}}
+<section class="readme">{{.File.HTML}}</section>
 {{else}}
 <div class="blob">{{.File.HTML}}</div>
 {{end}}
