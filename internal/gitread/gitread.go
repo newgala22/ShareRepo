@@ -56,6 +56,32 @@ func ResolveCommit(repo *git.Repository, ref string) (*object.Commit, error) {
 	return repo.CommitObject(*hash)
 }
 
+// DefaultBranch 返回仓库中实际可用的默认分支：优先返回 want，
+// want 不存在时回退到 HEAD 指向的分支，最后取第一个本地分支；仓库为空时原样返回 want。
+func DefaultBranch(repo *git.Repository, want string) string {
+	if want != "" {
+		if _, err := repo.ResolveRevision(plumbing.Revision(want)); err == nil {
+			return want
+		}
+	}
+	if head, err := repo.Head(); err == nil && head.Name().IsBranch() {
+		return head.Name().Short()
+	}
+	if branches, err := repo.Branches(); err == nil {
+		first := ""
+		_ = branches.ForEach(func(ref *plumbing.Reference) error {
+			if first == "" && ref.Name().IsBranch() {
+				first = ref.Name().Short()
+			}
+			return nil
+		})
+		if first != "" {
+			return first
+		}
+	}
+	return want
+}
+
 // DirEntries 列出指定目录下的条目，目录优先并按名称不区分大小写排序。
 func DirEntries(repo *git.Repository, commit *object.Commit, dir string) ([]Entry, error) {
 	tree, err := commit.Tree()

@@ -154,7 +154,7 @@ func (s *Server) repoLanding(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	http.Redirect(w, r, v.View.treeLink(v.Repo.DefaultBranch, ""), http.StatusSeeOther)
+	http.Redirect(w, r, v.View.treeLink(v.View.DefaultBranch, ""), http.StatusSeeOther)
 }
 
 func (s *Server) repoTree(w http.ResponseWriter, r *http.Request) {
@@ -172,10 +172,8 @@ func (s *Server) renderTree(w http.ResponseWriter, r *http.Request, v *viewer, i
 	path := cleanRepoPath(r.URL.Query().Get("path"))
 
 	d := treePageData{
-		pageData: s.newPage(r, repo.Name),
-		Header:   view.header(repo, ref, "code"),
-		PushURL:  view.PushURL,
-		IsOwner:  isOwner,
+		PushURL: view.PushURL,
+		IsOwner: isOwner,
 	}
 
 	gr, err := gitread.Open(view.RepoPath)
@@ -185,6 +183,21 @@ func (s *Server) renderTree(w http.ResponseWriter, r *http.Request, v *viewer, i
 		return
 	}
 	commit, err := gitread.ResolveCommit(gr, ref)
+	if err != nil {
+		// 默认分支可能不存在（例如仓库只推送了 master），回退到实际存在的分支。
+		want := ref
+		if want == "" {
+			want = view.DefaultBranch
+		}
+		if alt := gitread.DefaultBranch(gr, want); alt != ref {
+			if c, altErr := gitread.ResolveCommit(gr, alt); altErr == nil {
+				ref, commit, err = alt, c, nil
+			}
+		}
+	}
+
+	d.pageData = s.newPage(r, repo.Name)
+	d.Header = view.header(repo, ref, "code")
 	if err != nil {
 		// An empty repository has no commits yet.
 		d.Empty = true
@@ -412,14 +425,24 @@ func (s *Server) ownerView(w http.ResponseWriter, r *http.Request) (*viewer, boo
 	}
 
 	base := "/" + url.PathEscape(repo.OwnerUsername) + "/" + url.PathEscape(repo.Name)
+	repoPath := s.git.Path(repo.OwnerID, repo.ID)
 	view := &repoView{
 		BasePath:      base,
 		PushURL:       s.cfg.BaseURL + "/git/" + repo.OwnerUsername + "/" + repo.Name,
-		RepoPath:      s.git.Path(repo.OwnerID, repo.ID),
-		DefaultBranch: repo.DefaultBranch,
+		RepoPath:      repoPath,
+		DefaultBranch: s.effectiveBranch(repoPath, repo.DefaultBranch),
 		OwnerOnly:     true,
 	}
 	return &viewer{Repo: repo, View: view}, true
+}
+
+// effectiveBranch 返回仓库实际存在的默认分支，兼容只推送了 master 的仓库。
+func (s *Server) effectiveBranch(repoPath, want string) string {
+	gr, err := gitread.Open(repoPath)
+	if err != nil {
+		return want
+	}
+	return gitread.DefaultBranch(gr, want)
 }
 
 func (v *repoView) treeLink(ref, path string) string {

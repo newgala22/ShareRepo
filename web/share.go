@@ -166,10 +166,11 @@ func (s *Server) shareView(w http.ResponseWriter, r *http.Request) (*viewer, boo
 		slog.Warn("touch share view", "err", err)
 	}
 
+	repoPath := s.git.Path(repo.OwnerID, repo.ID)
 	view := &repoView{
 		BasePath:      "/s/" + url.PathEscape(id),
-		RepoPath:      s.git.Path(repo.OwnerID, repo.ID),
-		DefaultBranch: repo.DefaultBranch,
+		RepoPath:      repoPath,
+		DefaultBranch: s.effectiveBranch(repoPath, repo.DefaultBranch),
 	}
 	return &viewer{Repo: repo, View: view}, true
 }
