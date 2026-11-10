@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"html/template"
 	"log/slog"
+	"mime"
 	"net/http"
 	"net/url"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -17,19 +19,28 @@ import (
 	"github.com/microcosm-cc/bluemonday"
 	"github.com/yuin/goldmark"
 	highlighting "github.com/yuin/goldmark-highlighting/v2"
+	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/extension"
+	gmhtml "github.com/yuin/goldmark/renderer/html"
+	"github.com/yuin/goldmark/text"
+	xhtml "golang.org/x/net/html"
+	"golang.org/x/net/html/atom"
 
 	"sharerepo/internal/gitread"
 	"sharerepo/internal/store"
 )
 
 var (
-	markdown = goldmark.New(goldmark.WithExtensions(
-		extension.GFM,
-		highlighting.NewHighlighting(
-			highlighting.WithFormatOptions(chromahtml.WithClasses(true)),
+	markdown = goldmark.New(
+		goldmark.WithExtensions(
+			extension.GFM,
+			highlighting.NewHighlighting(
+				highlighting.WithFormatOptions(chromahtml.WithClasses(true)),
+			),
 		),
-	))
+		// 允许 README 内嵌原始 HTML（如 <img>），输出仍会经过 bluemonday 清洗。
+		goldmark.WithRendererOptions(gmhtml.WithUnsafe()),
+	)
 	mdSanitizer = newMarkdownSanitizer()
 )
 
@@ -243,7 +254,7 @@ func (s *Server) renderTree(w http.ResponseWriter, r *http.Request, v *viewer, i
 		d.Crumbs = buildCrumbs(repo, view, ref, path)
 		if path == "" {
 			if content, ok := readmeContent(gr, commit, entries); ok {
-				d.Readme = renderMarkdown(content)
+				d.Readme = renderMarkdown(content, view, ref)
 			}
 		}
 	} else {
@@ -298,9 +309,16 @@ func (s *Server) renderRaw(w http.ResponseWriter, r *http.Request, v *viewer) {
 	}
 
 	name := baseName(path)
-	if gitread.IsBinary(name, content) {
+	ctype := mime.TypeByExtension(strings.ToLower(filepath.Ext(name)))
+	switch {
+	case strings.HasPrefix(ctype, "image/"):
+		// README 中的图片需要真实的图片 MIME 才能被 <img> 渲染；
+		// SVG 被直接访问时可执行脚本，附加 sandbox CSP 防止存储型 XSS。
+		w.Header().Set("Content-Type", ctype)
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox")
+	case gitread.IsBinary(name, content):
 		w.Header().Set("Content-Type", "application/octet-stream")
-	} else {
+	default:
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	}
 	w.Header().Set("Content-Disposition", "inline; filename=\""+name+"\"")
@@ -587,12 +605,78 @@ func parseDiff(text string) []diffLine {
 }
 
 // renderMarkdown 把 Markdown 渲染为 HTML，并用 bluemonday 清洗后再输出，避免 XSS。
-func renderMarkdown(src []byte) template.HTML {
+// README 中的相对图片路径会改写为仓库 raw 链接，否则浏览器会把它拼到当前页面路径上导致 404。
+func renderMarkdown(src []byte, view *repoView, ref string) template.HTML {
+	doc := markdown.Parser().Parse(text.NewReader(src))
+	_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		img, ok := n.(*ast.Image)
+		if !ok || !entering {
+			return ast.WalkContinue, nil
+		}
+		img.Destination = resolveImageSrc(img.Destination, view, ref)
+		return ast.WalkContinue, nil
+	})
+
 	var buf bytes.Buffer
-	if err := markdown.Convert(src, &buf); err != nil {
+	if err := markdown.Renderer().Render(&buf, src, doc); err != nil {
 		return ""
 	}
-	return template.HTML(mdSanitizer.SanitizeBytes(buf.Bytes()))
+	sanitized := mdSanitizer.SanitizeBytes(buf.Bytes())
+	return template.HTML(rewriteHTMLImages(sanitized, view, ref))
+}
+
+// rewriteHTMLImages 处理 README 里手写的 <img> 标签，把它们与 Markdown 图片一样改写为 raw 链接。
+func rewriteHTMLImages(src []byte, view *repoView, ref string) []byte {
+	ctx := &xhtml.Node{Type: xhtml.ElementNode, Data: "div", DataAtom: atom.Div}
+	nodes, err := xhtml.ParseFragment(bytes.NewReader(src), ctx)
+	if err != nil {
+		return src
+	}
+	for _, n := range nodes {
+		walkHTMLImages(n, view, ref)
+	}
+	var buf bytes.Buffer
+	for _, n := range nodes {
+		if err := xhtml.Render(&buf, n); err != nil {
+			return src
+		}
+	}
+	return buf.Bytes()
+}
+
+func walkHTMLImages(n *xhtml.Node, view *repoView, ref string) {
+	if n.Type == xhtml.ElementNode && n.Data == "img" {
+		for i, a := range n.Attr {
+			if strings.EqualFold(a.Key, "src") {
+				n.Attr[i].Val = string(resolveImageSrc([]byte(a.Val), view, ref))
+			}
+		}
+	}
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		walkHTMLImages(c, view, ref)
+	}
+}
+
+// resolveImageSrc 把 README 里以仓库为基准的相对图片地址（含 /xxx）转换为 raw 链接；
+// 外链、协议相对地址与空地址保持原样。
+func resolveImageSrc(dest []byte, view *repoView, ref string) []byte {
+	raw := string(dest)
+	if raw == "" || strings.HasPrefix(raw, "#") || strings.HasPrefix(raw, "//") {
+		return dest
+	}
+	// 已经指向本站 raw 链接的图片（Markdown 图片已在上一步改写）不再重复处理。
+	if strings.HasPrefix(raw, view.BasePath+"/") {
+		return dest
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "" || u.Host != "" {
+		return dest
+	}
+	p := cleanRepoPath(u.Path)
+	if p == "" {
+		return dest
+	}
+	return []byte(view.rawLink(ref, p))
 }
 
 func parsePage(raw string) int {
