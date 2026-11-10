@@ -21,8 +21,9 @@ RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/sharere
 # ---- runtime stage ----
 FROM alpine:3.22
 
-# 运行期依赖 git（http-backend / init / show）与 CA 证书（GitHub OAuth）。
-RUN apk add --no-cache git ca-certificates tzdata \
+# 运行期依赖 git（init / show）与 CA 证书（GitHub OAuth）。
+# Alpine 把 git-http-backend 拆到了 git-daemon 子包里，必须单独安装，否则推送会退化成 dumb HTTP。
+RUN apk add --no-cache git git-daemon ca-certificates tzdata \
 	&& adduser -D -H -u 10001 -s /sbin/nologin sharerepo \
 	&& mkdir -p /data \
 	&& chown sharerepo:sharerepo /data
