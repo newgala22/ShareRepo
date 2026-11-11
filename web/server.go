@@ -67,12 +67,10 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /git/{owner}/{repo}/git-receive-pack", s.gitReceivePack)
 	mux.HandleFunc("POST /git/{owner}/{repo}/git-upload-pack", s.gitUploadPack)
 
-	mux.HandleFunc("GET /s/{id}", s.shareGate)
-	mux.HandleFunc("POST /s/{id}/unlock", s.shareUnlock)
-	mux.HandleFunc("GET /s/{id}/tree/{ref}", s.shareTree)
-	mux.HandleFunc("GET /s/{id}/raw/{ref}", s.shareRaw)
-	mux.HandleFunc("GET /s/{id}/commits/{ref}", s.shareCommits)
-	mux.HandleFunc("GET /s/{id}/commit/{sha}", s.shareCommit)
+	// 分享地址就是仓库地址（/用户名/仓库名），和 GitHub 保持一致：
+	// 所有者看到可管理视图，其他访问者按分享设置校验。早期随机 ID 链接会跳转到新地址。
+	mux.HandleFunc("GET /s/{id}", s.legacyShare)
+	mux.HandleFunc("POST /{owner}/{repo}/unlock", s.repoUnlock)
 	mux.HandleFunc("GET /{owner}/{repo}", s.repoLanding)
 	mux.HandleFunc("GET /{owner}/{repo}/tree/{ref}", s.repoTree)
 	mux.HandleFunc("GET /{owner}/{repo}/raw/{ref}", s.repoRaw)

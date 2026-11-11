@@ -17,9 +17,17 @@ type Share struct {
 	ViewCount     int64
 	LastViewAt    *time.Time
 	CreatedAt     time.Time
+	OwnerName     string
 	RepoName      string
 	DefaultBranch string
 }
+
+// shareSelect 是分享查询共用的字段与关联，调用方在末尾追加 WHERE 子句。
+const shareSelect = `SELECT s.id, s.repo_id, s.password_hash, s.password_enc, s.expires_at, s.revoked_at,
+        s.view_count, s.last_view_at, s.created_at, u.username, r.name, r.default_branch
+ FROM shares s
+ JOIN repos r ON r.id = s.repo_id
+ JOIN users u ON u.id = r.owner_id`
 
 // RepoByID 按主键查询仓库，不存在时返回 ErrNotFound。
 func (s *Store) RepoByID(ctx context.Context, id int64) (*Repo, error) {
@@ -66,13 +74,34 @@ func (s *Store) CreateShare(ctx context.Context, id string, repoID int64, passwo
 	}, nil
 }
 
-// ShareByID 按分享 ID 查询分享，并带出所属仓库名称与默认分支。
+// UpdateShare 复用仓库已有的分享记录：换成本次的密码与有效期，并清除撤销状态与访问计数。
+// 分享地址由仓库名决定，因此同一个仓库始终只有一条对外的分享链接。
+func (s *Store) UpdateShare(ctx context.Context, id string, passwordHash, passwordEnc string, expiresAt *time.Time) error {
+	var password sql.NullString
+	if passwordHash != "" {
+		password = sql.NullString{String: passwordHash, Valid: true}
+	}
+	var encrypted sql.NullString
+	if passwordEnc != "" {
+		encrypted = sql.NullString{String: passwordEnc, Valid: true}
+	}
+	var expires sql.NullInt64
+	if expiresAt != nil {
+		expires = sql.NullInt64{Int64: expiresAt.Unix(), Valid: true}
+	}
+	_, err := s.db.ExecContext(ctx,
+		`UPDATE shares
+		 SET password_hash = ?, password_enc = ?, expires_at = ?, revoked_at = NULL,
+		     view_count = 0, last_view_at = NULL, created_at = ?
+		 WHERE id = ?`,
+		password, encrypted, expires, time.Now().Unix(), id,
+	)
+	return err
+}
+
+// ShareByID 按分享 ID 查询分享，并带出所属仓库名称、所有者与默认分支。
 func (s *Store) ShareByID(ctx context.Context, id string) (*Share, error) {
-	row := s.db.QueryRowContext(ctx,
-		`SELECT s.id, s.repo_id, s.password_hash, s.password_enc, s.expires_at, s.revoked_at,
-		        s.view_count, s.last_view_at, s.created_at, r.name, r.default_branch
-		 FROM shares s JOIN repos r ON r.id = s.repo_id
-		 WHERE s.id = ?`, id)
+	row := s.db.QueryRowContext(ctx, shareSelect+` WHERE s.id = ?`, id)
 	share, err := scanShare(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
@@ -80,13 +109,25 @@ func (s *Store) ShareByID(ctx context.Context, id string) (*Share, error) {
 	return share, err
 }
 
-// ListSharesByOwner 列出某个用户名下所有仓库的分享，按创建时间倒序。
+// ShareByRepo 返回仓库最近的一条分享记录（无论是否撤销或过期），用于判断新建还是复用。
+func (s *Store) ShareByRepo(ctx context.Context, repoID int64) (*Share, error) {
+	row := s.db.QueryRowContext(ctx,
+		shareSelect+` WHERE s.repo_id = ? ORDER BY s.created_at DESC, s.rowid DESC LIMIT 1`, repoID)
+	share, err := scanShare(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return share, err
+}
+
+// ListSharesByOwner 列出某个用户名下每个仓库最近的一条分享，按创建时间倒序。
+// 分享地址由仓库名决定，历史记录不应重复展示同一个链接。
 func (s *Store) ListSharesByOwner(ctx context.Context, ownerID int64) ([]Share, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT s.id, s.repo_id, s.password_hash, s.password_enc, s.expires_at, s.revoked_at,
-		        s.view_count, s.last_view_at, s.created_at, r.name, r.default_branch
-		 FROM shares s JOIN repos r ON r.id = s.repo_id
-		 WHERE r.owner_id = ? ORDER BY s.created_at DESC`, ownerID)
+		shareSelect+` WHERE r.owner_id = ? AND s.id = (
+		 SELECT s2.id FROM shares s2 WHERE s2.repo_id = s.repo_id
+		 ORDER BY s2.created_at DESC, s2.rowid DESC LIMIT 1
+		 ) ORDER BY s.created_at DESC`, ownerID)
 	if err != nil {
 		return nil, err
 	}
@@ -131,7 +172,7 @@ func scanShare(sc interface{ Scan(...any) error }) (*Share, error) {
 	var created int64
 	if err := sc.Scan(
 		&sh.ID, &sh.RepoID, &password, &encrypted, &expires, &revoked,
-		&sh.ViewCount, &lastView, &created, &sh.RepoName, &sh.DefaultBranch,
+		&sh.ViewCount, &lastView, &created, &sh.OwnerName, &sh.RepoName, &sh.DefaultBranch,
 	); err != nil {
 		return nil, err
 	}

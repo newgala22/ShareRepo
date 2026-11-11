@@ -2,6 +2,8 @@ package web
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"html/template"
 	"log/slog"
 	"mime"
@@ -217,20 +219,45 @@ type commitPageData struct {
 	IsMerge bool
 }
 
+// repoLanding 是仓库地址的入口：所有者直接进入文件树，其他访问者按分享规则校验后进入只读文件树。
 func (s *Server) repoLanding(w http.ResponseWriter, r *http.Request) {
-	v, ok := s.ownerView(w, r)
-	if !ok {
+	repo, share, err := s.repoContext(r.Context(), r)
+	switch {
+	case repo == nil:
+		s.notFound(w, r)
+		return
+	case s.isRepoOwner(r, repo):
+		v := s.ownerViewer(repo)
+		http.Redirect(w, r, v.View.treeLink(v.View.DefaultBranch, ""), http.StatusSeeOther)
+		return
+	case errors.Is(err, errShareInactive):
+		s.shareGone(w, r)
+		return
+	case share == nil:
+		s.repoNeedsLogin(w, r)
 		return
 	}
-	http.Redirect(w, r, v.View.treeLink(v.View.DefaultBranch, ""), http.StatusSeeOther)
+
+	base := repoBase(repo.OwnerUsername, repo.Name)
+	treeURL := base + "/tree/" + url.PathEscape(share.DefaultBranch)
+	if share.PasswordHash.Valid && !s.shareCookieValid(r, share) {
+		d := shareGateData{
+			pageData: s.newPage(r, "受保护的分享"),
+			ShareURL: base,
+			TreeURL:  treeURL,
+		}
+		s.rn.render(w, http.StatusOK, "gate", d)
+		return
+	}
+	http.Redirect(w, r, treeURL, http.StatusSeeOther)
 }
 
 func (s *Server) repoTree(w http.ResponseWriter, r *http.Request) {
-	v, ok := s.ownerView(w, r)
+	v, ok := s.repoViewer(w, r)
 	if !ok {
 		return
 	}
-	s.renderTree(w, r, v, true)
+	s.renderTree(w, r, v, v.View.OwnerOnly)
 }
 
 // renderTree 渲染仓库文件树；路径指向文件时改为渲染文件内容，仓库根目录还会附加 README。
@@ -334,7 +361,7 @@ func (s *Server) renderTree(w http.ResponseWriter, r *http.Request, v *viewer, i
 }
 
 func (s *Server) repoRaw(w http.ResponseWriter, r *http.Request) {
-	v, ok := s.ownerView(w, r)
+	v, ok := s.repoViewer(w, r)
 	if !ok {
 		return
 	}
@@ -389,7 +416,7 @@ func (s *Server) renderRaw(w http.ResponseWriter, r *http.Request, v *viewer) {
 }
 
 func (s *Server) repoCommits(w http.ResponseWriter, r *http.Request) {
-	v, ok := s.ownerView(w, r)
+	v, ok := s.repoViewer(w, r)
 	if !ok {
 		return
 	}
@@ -438,7 +465,7 @@ func (s *Server) renderCommits(w http.ResponseWriter, r *http.Request, v *viewer
 }
 
 func (s *Server) repoCommit(w http.ResponseWriter, r *http.Request) {
-	v, ok := s.ownerView(w, r)
+	v, ok := s.repoViewer(w, r)
 	if !ok {
 		return
 	}
@@ -490,35 +517,93 @@ func (s *Server) renderCommit(w http.ResponseWriter, r *http.Request, v *viewer)
 	s.rn.render(w, http.StatusOK, "commit", d)
 }
 
-// ownerView 解析 {owner}/{repo} 路由，仅允许仓库所有者访问私有页面。
-func (s *Server) ownerView(w http.ResponseWriter, r *http.Request) (*viewer, bool) {
+// repoContext 解析路径中的仓库与分享状态：repo 为 nil 表示仓库不存在，
+// share 为 nil 表示仓库从未分享，errShareInactive 表示分享已撤销或已过期。
+func (s *Server) repoContext(ctx context.Context, r *http.Request) (*store.Repo, *store.Share, error) {
 	owner := r.PathValue("owner")
 	name := strings.TrimSuffix(r.PathValue("repo"), ".git")
 
-	repo, err := s.st.RepoByOwnerAndName(r.Context(), owner, name)
+	repo, err := s.st.RepoByOwnerAndName(ctx, owner, name)
 	if err != nil {
-		s.notFound(w, r)
-		return nil, false
+		return nil, nil, err
 	}
-	cu := s.requireUser(w, r)
-	if cu == nil {
-		return nil, false
+	share, err := s.st.ShareByRepo(ctx, repo.ID)
+	if errors.Is(err, store.ErrNotFound) {
+		return repo, nil, nil
 	}
-	if repo.OwnerID != cu.User.ID {
-		s.notFound(w, r)
-		return nil, false
+	if err != nil {
+		return repo, nil, err
 	}
+	if !shareActive(share) {
+		return repo, nil, errShareInactive
+	}
+	return repo, share, nil
+}
 
-	base := "/" + url.PathEscape(repo.OwnerUsername) + "/" + url.PathEscape(repo.Name)
+// isRepoOwner 判断当前登录用户是否是该仓库的所有者。
+func (s *Server) isRepoOwner(r *http.Request, repo *store.Repo) bool {
+	cu := currentUserFrom(r.Context())
+	return cu != nil && repo.OwnerID == cu.User.ID
+}
+
+// ownerViewer 构造所有者的可管理视图，带推送地址与空仓库提示。
+func (s *Server) ownerViewer(repo *store.Repo) *viewer {
 	repoPath := s.git.Path(repo.OwnerID, repo.ID)
 	view := &repoView{
-		BasePath:      base,
+		BasePath:      repoBase(repo.OwnerUsername, repo.Name),
 		PushURL:       s.cfg.BaseURL + "/git/" + repo.OwnerUsername + "/" + repo.Name,
 		RepoPath:      repoPath,
 		DefaultBranch: s.effectiveBranch(repoPath, repo.DefaultBranch),
 		OwnerOnly:     true,
 	}
-	return &viewer{Repo: repo, View: view}, true
+	return &viewer{Repo: repo, View: view}
+}
+
+// shareViewer 构造分享访问者的只读视图。
+func (s *Server) shareViewer(repo *store.Repo) *viewer {
+	repoPath := s.git.Path(repo.OwnerID, repo.ID)
+	view := &repoView{
+		BasePath:      repoBase(repo.OwnerUsername, repo.Name),
+		RepoPath:      repoPath,
+		DefaultBranch: s.effectiveBranch(repoPath, repo.DefaultBranch),
+	}
+	return &viewer{Repo: repo, View: view}
+}
+
+// repoViewer 返回仓库页面可用的视图：所有者拿到可管理视图，其他访问者需通过分享校验。
+func (s *Server) repoViewer(w http.ResponseWriter, r *http.Request) (*viewer, bool) {
+	repo, share, err := s.repoContext(r.Context(), r)
+	switch {
+	case repo == nil:
+		s.notFound(w, r)
+		return nil, false
+	case s.isRepoOwner(r, repo):
+		return s.ownerViewer(repo), true
+	case errors.Is(err, errShareInactive):
+		s.shareGone(w, r)
+		return nil, false
+	case share == nil:
+		s.repoNeedsLogin(w, r)
+		return nil, false
+	}
+
+	if share.PasswordHash.Valid && !s.shareCookieValid(r, share) {
+		http.Redirect(w, r, repoBase(repo.OwnerUsername, repo.Name), http.StatusSeeOther)
+		return nil, false
+	}
+	if err := s.st.TouchShareView(r.Context(), share.ID); err != nil {
+		slog.Warn("touch share view", "err", err)
+	}
+	return s.shareViewer(repo), true
+}
+
+// repoNeedsLogin 处理仓库存在但没有可访问分享的情况：匿名访问引导登录，已登录的其他用户视为不存在。
+func (s *Server) repoNeedsLogin(w http.ResponseWriter, r *http.Request) {
+	if currentUserFrom(r.Context()) == nil {
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return
+	}
+	s.notFound(w, r)
 }
 
 // effectiveBranch 返回仓库实际存在的默认分支，兼容只推送了 master 的仓库。

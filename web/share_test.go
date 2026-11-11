@@ -1,0 +1,275 @@
+package web
+
+import (
+	"context"
+	"database/sql"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strconv"
+	"strings"
+	"testing"
+
+	"sharerepo/internal/auth"
+	"sharerepo/internal/store"
+)
+
+type shareFixture struct {
+	handler http.Handler
+	db      *sql.DB
+	st      *store.Store
+	user    *store.User
+	repo    *store.Repo
+	session *http.Cookie
+	csrf    string
+}
+
+// newSessionCookie 为指定用户建一个登录会话，返回会话 Cookie 与该会话的 CSRF Token。
+func newSessionCookie(t *testing.T, database *sql.DB, userID int64) (*http.Cookie, string) {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	sess, err := auth.CreateSession(context.Background(), database, rec, userID, false)
+	if err != nil {
+		t.Fatalf("create session: %v", err)
+	}
+	cookies := rec.Result().Cookies()
+	if len(cookies) == 0 {
+		t.Fatal("session cookie missing")
+	}
+	return cookies[0], sess.CSRF
+}
+
+// newShareFixture 建一个带分享记录的仓库，并准备一个已登录会话用于创建分享。
+func newShareFixture(t *testing.T, password string) *shareFixture {
+	t.Helper()
+	handler, database := newOAuthTestServer(t)
+	st := store.New(database)
+	ctx := context.Background()
+
+	user, err := st.CreateUser(ctx, "gala", "gala@example.com", "Gala", "unused")
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	repo, err := st.CreateRepo(ctx, user.ID, "demo")
+	if err != nil {
+		t.Fatalf("create repo: %v", err)
+	}
+
+	var hash, encrypted string
+	if password != "" {
+		if hash, err = auth.HashPassword(password); err != nil {
+			t.Fatalf("hash password: %v", err)
+		}
+		if encrypted, err = auth.EncryptSecret("test-secret", password); err != nil {
+			t.Fatalf("encrypt password: %v", err)
+		}
+	}
+	if _, err := st.CreateShare(ctx, "legacy-id", repo.ID, hash, encrypted, nil); err != nil {
+		t.Fatalf("create share: %v", err)
+	}
+
+	session, csrf := newSessionCookie(t, database, user.ID)
+	return &shareFixture{
+		handler: handler,
+		db:      database,
+		st:      st,
+		user:    user,
+		repo:    repo,
+		session: session,
+		csrf:    csrf,
+	}
+}
+
+func doRequest(t *testing.T, handler http.Handler, method, target string, form url.Values, cookies ...*http.Cookie) *httptest.ResponseRecorder {
+	t.Helper()
+	var body *strings.Reader
+	if form == nil {
+		body = strings.NewReader("")
+	} else {
+		body = strings.NewReader(form.Encode())
+	}
+	req := httptest.NewRequest(method, target, body)
+	if form != nil {
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	}
+	for _, c := range cookies {
+		req.AddCookie(c)
+	}
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestShareLinkUsesRepoPath(t *testing.T) {
+	f := newShareFixture(t, "")
+	rec := doRequest(t, f.handler, http.MethodGet, "/gala/demo", nil)
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("status = %d, want 303", rec.Code)
+	}
+	if loc := rec.Header().Get("Location"); loc != "/gala/demo/tree/main" {
+		t.Fatalf("location = %q, want /gala/demo/tree/main", loc)
+	}
+}
+
+func TestLegacyShareRedirectsToRepoLink(t *testing.T) {
+	f := newShareFixture(t, "")
+	rec := doRequest(t, f.handler, http.MethodGet, "/s/legacy-id", nil)
+	if rec.Code != http.StatusMovedPermanently {
+		t.Fatalf("status = %d, want 301", rec.Code)
+	}
+	if loc := rec.Header().Get("Location"); loc != "/gala/demo" {
+		t.Fatalf("location = %q, want /gala/demo", loc)
+	}
+}
+
+func TestShareGateRequiresPassword(t *testing.T) {
+	f := newShareFixture(t, "secret1")
+
+	rec := doRequest(t, f.handler, http.MethodGet, "/gala/demo", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("gate status = %d, want 200", rec.Code)
+	}
+	page := rec.Body.String()
+	if !strings.Contains(page, `action="/gala/demo/unlock"`) {
+		t.Fatalf("gate page lacks unlock action: %s", page)
+	}
+	if strings.Contains(page, "legacy-id") {
+		t.Fatalf("gate page leaks the internal share id")
+	}
+
+	rec = doRequest(t, f.handler, http.MethodPost, "/gala/demo/unlock",
+		url.Values{"password": {"wrong"}})
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("wrong password status = %d, want 401", rec.Code)
+	}
+
+	rec = doRequest(t, f.handler, http.MethodPost, "/gala/demo/unlock",
+		url.Values{"password": {"secret1"}})
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("unlock status = %d, want 303", rec.Code)
+	}
+	if loc := rec.Header().Get("Location"); loc != "/gala/demo/tree/main" {
+		t.Fatalf("unlock location = %q", loc)
+	}
+	var unlockCookie *http.Cookie
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == shareCookieName {
+			unlockCookie = c
+		}
+	}
+	if unlockCookie == nil {
+		t.Fatal("unlock cookie missing")
+	}
+	if unlockCookie.Path != "/gala/demo" {
+		t.Fatalf("cookie path = %q, want /gala/demo", unlockCookie.Path)
+	}
+
+	rec = doRequest(t, f.handler, http.MethodGet, "/gala/demo", nil, unlockCookie)
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("unlocked status = %d, want 303", rec.Code)
+	}
+}
+
+func TestShareGoneForUnknownOrRevokedRepo(t *testing.T) {
+	f := newShareFixture(t, "")
+
+	if rec := doRequest(t, f.handler, http.MethodGet, "/gala/missing", nil); rec.Code != http.StatusNotFound {
+		t.Fatalf("unknown repo status = %d, want 404", rec.Code)
+	}
+
+	share, err := f.st.ShareByRepo(context.Background(), f.repo.ID)
+	if err != nil {
+		t.Fatalf("share by repo: %v", err)
+	}
+	if _, err := f.st.RevokeShare(context.Background(), f.user.ID, share.ID); err != nil {
+		t.Fatalf("revoke share: %v", err)
+	}
+
+	if rec := doRequest(t, f.handler, http.MethodGet, "/gala/demo", nil); rec.Code != http.StatusNotFound {
+		t.Fatalf("revoked repo status = %d, want 404", rec.Code)
+	}
+	if rec := doRequest(t, f.handler, http.MethodGet, "/gala/demo/tree/main", nil); rec.Code != http.StatusNotFound {
+		t.Fatalf("revoked tree status = %d, want 404", rec.Code)
+	}
+	if rec := doRequest(t, f.handler, http.MethodGet, "/s/legacy-id", nil); rec.Code != http.StatusNotFound {
+		t.Fatalf("revoked legacy status = %d, want 404", rec.Code)
+	}
+}
+
+func TestOwnerAndStrangerAccess(t *testing.T) {
+	f := newShareFixture(t, "secret1")
+	ctx := context.Background()
+
+	// 所有者即使分享带密码，也直接进入自己的仓库。
+	rec := doRequest(t, f.handler, http.MethodGet, "/gala/demo", nil, f.session)
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("owner status = %d, want 303", rec.Code)
+	}
+	if loc := rec.Header().Get("Location"); loc != "/gala/demo/tree/main" {
+		t.Fatalf("owner location = %q", loc)
+	}
+
+	stranger, err := f.st.CreateUser(ctx, "other", "other@example.com", "Other", "unused")
+	if err != nil {
+		t.Fatalf("create stranger: %v", err)
+	}
+	strangerCookie, _ := newSessionCookie(t, f.db, stranger.ID)
+
+	// 其他登录用户按分享规则访问：未解锁时看到密码页。
+	if rec := doRequest(t, f.handler, http.MethodGet, "/gala/demo", nil, strangerCookie); rec.Code != http.StatusOK {
+		t.Fatalf("stranger gate status = %d, want 200", rec.Code)
+	}
+
+	// 从未分享过的仓库：匿名访问引导登录，其他登录用户视为不存在，所有者照常进入。
+	if _, err := f.st.CreateRepo(ctx, f.user.ID, "private"); err != nil {
+		t.Fatalf("create private repo: %v", err)
+	}
+	rec = doRequest(t, f.handler, http.MethodGet, "/gala/private", nil)
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/login" {
+		t.Fatalf("anonymous unshared = %d %q, want 303 /login", rec.Code, rec.Header().Get("Location"))
+	}
+	if rec := doRequest(t, f.handler, http.MethodGet, "/gala/private", nil, strangerCookie); rec.Code != http.StatusNotFound {
+		t.Fatalf("stranger unshared status = %d, want 404", rec.Code)
+	}
+	if rec := doRequest(t, f.handler, http.MethodGet, "/gala/private", nil, f.session); rec.Code != http.StatusSeeOther {
+		t.Fatalf("owner private status = %d, want 303", rec.Code)
+	}
+}
+
+func TestCreateShareKeepsRepoLink(t *testing.T) {
+	f := newShareFixture(t, "secret1")
+
+	rec := doRequest(t, f.handler, http.MethodPost, "/dashboard/shares", url.Values{
+		"csrf":     {f.csrf},
+		"repo_id":  {strconv.FormatInt(f.repo.ID, 10)},
+		"password": {"newpass"},
+		"days":     {"30"},
+	}, f.session)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if body := rec.Body.String(); !strings.Contains(body, "http://example.test/gala/demo") {
+		t.Fatalf("dashboard lacks the repo share link: %s", body)
+	}
+
+	shares, err := f.st.ListSharesByOwner(context.Background(), f.user.ID)
+	if err != nil {
+		t.Fatalf("list shares: %v", err)
+	}
+	if len(shares) != 1 {
+		t.Fatalf("share count = %d, want 1", len(shares))
+	}
+	if shares[0].ID != "legacy-id" {
+		t.Fatalf("share id = %q, want the existing record", shares[0].ID)
+	}
+	if shares[0].ViewCount != 0 || shares[0].RevokedAt != nil {
+		t.Fatalf("share state = %#v", shares[0])
+	}
+
+	// 新密码立即生效，说明更新的是同一条记录而不是另建一条。
+	rec = doRequest(t, f.handler, http.MethodPost, "/gala/demo/unlock",
+		url.Values{"password": {"newpass"}})
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("unlock with new password status = %d, want 303", rec.Code)
+	}
+}

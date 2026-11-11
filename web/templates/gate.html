@@ -3,7 +3,7 @@
   <h1>受保护的分享</h1>
   <p class="muted">输入访问密码后即可查看代码。链接中的密码会自动提交。</p>
 
-  <form class="form" method="post" action="/s/{{.ShareID}}/unlock">
+  <form class="form" method="post" action="{{.ShareURL}}/unlock">
     <label class="field">
       <span>访问密码</span>
       <input type="password" name="password" required autofocus autocomplete="off">
@@ -14,7 +14,7 @@
   <p class="muted small gate-error" id="gate-error" hidden></p>
 
   <div id="share-gate"
-       data-unlock-url="/s/{{.ShareID}}/unlock"
+       data-unlock-url="{{.ShareURL}}/unlock"
        data-tree-url="{{.TreeURL}}"
        hidden></div>
 </section>

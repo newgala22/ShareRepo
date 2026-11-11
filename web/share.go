@@ -23,10 +23,14 @@ import (
 
 const shareCookieName = "oh_share"
 
+// errShareInactive 表示分享已撤销或已过期，用来和「仓库从未分享」区分开。
+var errShareInactive = errors.New("share inactive")
+
 type shareGateData struct {
 	pageData
-	ShareID string
-	TreeURL string
+	// ShareURL 是分享地址（/用户名/仓库名），用于拼接解锁表单与跳转地址。
+	ShareURL string
+	TreeURL  string
 }
 
 type shareRow struct {
@@ -39,34 +43,27 @@ type shareRow struct {
 	CanRevoke bool
 }
 
-// shareGate 处理分享入口：分享无效时展示失效页，需要密码且未解锁时渲染密码输入页，否则跳转到文件树。
-func (s *Server) shareGate(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	share, err := s.st.ShareByID(r.Context(), id)
+// repoBase 返回仓库页面的路径，形如 /owner/repo，与 GitHub 的仓库地址一致。
+func repoBase(owner, name string) string {
+	return "/" + url.PathEscape(owner) + "/" + url.PathEscape(name)
+}
+
+// legacyShare 兼容早期以随机 ID 生成的分享链接，永久跳转到仓库地址。
+func (s *Server) legacyShare(w http.ResponseWriter, r *http.Request) {
+	share, err := s.st.ShareByID(r.Context(), r.PathValue("id"))
 	if err != nil || !shareActive(share) {
 		s.shareGone(w, r)
 		return
 	}
-	if !share.PasswordHash.Valid || s.shareCookieValid(r, share) {
-		http.Redirect(w, r, shareTreeURL(share.ID, share.DefaultBranch), http.StatusSeeOther)
-		return
-	}
-
-	d := shareGateData{
-		pageData: s.newPage(r, "受保护的分享"),
-		ShareID:  share.ID,
-		TreeURL:  shareTreeURL(share.ID, share.DefaultBranch),
-	}
-	s.rn.render(w, http.StatusOK, "gate", d)
+	http.Redirect(w, r, repoBase(share.OwnerName, share.RepoName), http.StatusMovedPermanently)
 }
 
-// shareUnlock 校验分享密码，成功后写入解锁 Cookie；fetch 请求返回 JSON，普通表单提交则重定向。
-func (s *Server) shareUnlock(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
+// repoUnlock 校验分享密码，成功后写入解锁 Cookie；fetch 请求返回 JSON，普通表单提交则重定向。
+func (s *Server) repoUnlock(w http.ResponseWriter, r *http.Request) {
 	wantsJSON := r.Header.Get("X-Requested-With") == "fetch"
 
-	share, err := s.st.ShareByID(r.Context(), id)
-	if err != nil || !shareActive(share) {
+	repo, share, err := s.repoContext(r.Context(), r)
+	if repo == nil || share == nil || err != nil {
 		if wantsJSON {
 			writeUnlockJSON(w, http.StatusNotFound, "分享不存在或已失效")
 		} else {
@@ -74,12 +71,14 @@ func (s *Server) shareUnlock(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	base := repoBase(repo.OwnerUsername, repo.Name)
+	treeURL := base + "/tree/" + url.PathEscape(share.DefaultBranch)
 
 	if !share.PasswordHash.Valid {
 		if wantsJSON {
 			writeUnlockJSON(w, http.StatusOK, "")
 		} else {
-			http.Redirect(w, r, shareTreeURL(share.ID, share.DefaultBranch), http.StatusSeeOther)
+			http.Redirect(w, r, treeURL, http.StatusSeeOther)
 		}
 		return
 	}
@@ -97,85 +96,23 @@ func (s *Server) shareUnlock(w http.ResponseWriter, r *http.Request) {
 		}
 		d := shareGateData{
 			pageData: s.pageWithError(r, "受保护的分享", "密码不正确"),
-			ShareID:  share.ID,
-			TreeURL:  shareTreeURL(share.ID, share.DefaultBranch),
+			ShareURL: base,
+			TreeURL:  treeURL,
 		}
 		s.rn.render(w, http.StatusUnauthorized, "gate", d)
 		return
 	}
 
-	s.setShareCookie(w, share)
+	s.setShareCookie(w, repo, share)
 	if wantsJSON {
 		writeUnlockJSON(w, http.StatusOK, "")
 		return
 	}
-	http.Redirect(w, r, shareTreeURL(share.ID, share.DefaultBranch), http.StatusSeeOther)
-}
-
-func (s *Server) shareTree(w http.ResponseWriter, r *http.Request) {
-	v, ok := s.shareView(w, r)
-	if !ok {
-		return
-	}
-	s.renderTree(w, r, v, false)
-}
-
-func (s *Server) shareRaw(w http.ResponseWriter, r *http.Request) {
-	v, ok := s.shareView(w, r)
-	if !ok {
-		return
-	}
-	s.renderRaw(w, r, v)
-}
-
-func (s *Server) shareCommits(w http.ResponseWriter, r *http.Request) {
-	v, ok := s.shareView(w, r)
-	if !ok {
-		return
-	}
-	s.renderCommits(w, r, v)
-}
-
-func (s *Server) shareCommit(w http.ResponseWriter, r *http.Request) {
-	v, ok := s.shareView(w, r)
-	if !ok {
-		return
-	}
-	s.renderCommit(w, r, v)
-}
-
-// shareView 是分享阅读页的统一入口：校验分享状态与解锁 Cookie，并构造只读视图。
-func (s *Server) shareView(w http.ResponseWriter, r *http.Request) (*viewer, bool) {
-	id := r.PathValue("id")
-	share, err := s.st.ShareByID(r.Context(), id)
-	if err != nil || !shareActive(share) {
-		s.shareGone(w, r)
-		return nil, false
-	}
-	if share.PasswordHash.Valid && !s.shareCookieValid(r, share) {
-		http.Redirect(w, r, "/s/"+url.PathEscape(id), http.StatusSeeOther)
-		return nil, false
-	}
-
-	repo, err := s.st.RepoByID(r.Context(), share.RepoID)
-	if err != nil {
-		s.shareGone(w, r)
-		return nil, false
-	}
-	if err := s.st.TouchShareView(r.Context(), id); err != nil {
-		slog.Warn("touch share view", "err", err)
-	}
-
-	repoPath := s.git.Path(repo.OwnerID, repo.ID)
-	view := &repoView{
-		BasePath:      "/s/" + url.PathEscape(id),
-		RepoPath:      repoPath,
-		DefaultBranch: s.effectiveBranch(repoPath, repo.DefaultBranch),
-	}
-	return &viewer{Repo: repo, View: view}, true
+	http.Redirect(w, r, treeURL, http.StatusSeeOther)
 }
 
 // createShare 为当前用户的仓库创建分享，可选密码与有效期；密码既存 argon2 哈希用于校验，也存可解密副本用于展示。
+// 同一个仓库只保留一条分享记录，再次创建相当于更新密码与有效期，链接保持不变。
 func (s *Server) createShare(w http.ResponseWriter, r *http.Request) {
 	cu := s.requireUser(w, r)
 	if cu == nil {
@@ -235,19 +172,30 @@ func (s *Server) createShare(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	share, err := s.insertShare(r.Context(), repo.ID, hash, encrypted, expiresAt)
-	if err != nil {
+	if err := s.saveShare(r.Context(), repo.ID, hash, encrypted, expiresAt); err != nil {
 		slog.Error("create share", "err", err)
 		s.renderDashboard(w, r, cu, http.StatusInternalServerError, "创建分享失败", "")
 		return
 	}
 
-	link := s.shareLink(share.ID)
-	full := link
+	full := s.shareLink(repo.OwnerUsername, repo.Name)
 	if password != "" {
 		full += "#p=" + url.PathEscape(password)
 	}
 	s.renderDashboard(w, r, cu, http.StatusOK, "", full)
+}
+
+// saveShare 写入仓库的分享设置：已有记录时原地更新，避免同一个仓库出现多条链接。
+func (s *Server) saveShare(ctx context.Context, repoID int64, passwordHash, passwordEnc string, expiresAt *time.Time) error {
+	existing, err := s.st.ShareByRepo(ctx, repoID)
+	if err == nil {
+		return s.st.UpdateShare(ctx, existing.ID, passwordHash, passwordEnc, expiresAt)
+	}
+	if !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
+	_, err = s.insertShare(ctx, repoID, passwordHash, passwordEnc, expiresAt)
+	return err
 }
 
 func (s *Server) revokeShare(w http.ResponseWriter, r *http.Request) {
@@ -287,7 +235,7 @@ func (s *Server) insertShare(ctx context.Context, repoID int64, passwordHash, pa
 }
 
 // setShareCookie 写入分享解锁 Cookie，有效期取 12 小时与分享剩余时间的较小值。
-func (s *Server) setShareCookie(w http.ResponseWriter, share *store.Share) {
+func (s *Server) setShareCookie(w http.ResponseWriter, repo *store.Repo, share *store.Share) {
 	ttl := 12 * time.Hour
 	if share.ExpiresAt != nil {
 		if remaining := time.Until(*share.ExpiresAt); remaining < ttl {
@@ -301,7 +249,7 @@ func (s *Server) setShareCookie(w http.ResponseWriter, share *store.Share) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     shareCookieName,
 		Value:    signShareCookie(s.cfg.Secret, share.ID, expires.Unix()),
-		Path:     "/s/" + share.ID,
+		Path:     repoBase(repo.OwnerUsername, repo.Name),
 		HttpOnly: true,
 		Secure:   s.cfg.SessionSecure,
 		SameSite: http.SameSiteLaxMode,
@@ -345,12 +293,9 @@ func shareActive(share *store.Share) bool {
 	return share.ExpiresAt == nil || time.Now().Before(*share.ExpiresAt)
 }
 
-func shareTreeURL(id, branch string) string {
-	return "/s/" + url.PathEscape(id) + "/tree/" + url.PathEscape(branch)
-}
-
-func (s *Server) shareLink(id string) string {
-	return s.cfg.BaseURL + "/s/" + url.PathEscape(id)
+// shareLink 返回分享的完整地址，形如 http://host/owner/repo。
+func (s *Server) shareLink(owner, name string) string {
+	return s.cfg.BaseURL + repoBase(owner, name)
 }
 
 // shareRows 把分享记录转换为控制台列表行，并拼出带密码的完整链接。
@@ -371,7 +316,7 @@ func (s *Server) shareRows(shares []store.Share) []shareRow {
 		row := shareRow{
 			ID:        sh.ID,
 			RepoName:  sh.RepoName,
-			Link:      s.shareLink(sh.ID),
+			Link:      s.shareLink(sh.OwnerName, sh.RepoName),
 			Status:    status,
 			Expires:   expires,
 			Views:     sh.ViewCount,
