@@ -20,6 +20,8 @@ type pageData struct {
 	User  *store.User
 	CSRF  string
 	Err   string
+	// VisitPing 非空时页面会加载访客停留时长上报脚本。
+	VisitPing string
 }
 
 type dashboardData struct {
@@ -27,6 +29,7 @@ type dashboardData struct {
 	Repos    []store.Repo
 	Shares   []shareRow
 	NewShare string
+	Visits   []visitRow
 }
 
 var repoNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
@@ -268,11 +271,16 @@ func (s *Server) renderDashboard(w http.ResponseWriter, r *http.Request, cu *cur
 	if err != nil {
 		slog.Error("list shares", "err", err)
 	}
+	visits, err := s.st.ListVisitsByOwner(r.Context(), cu.User.ID, 100)
+	if err != nil {
+		slog.Error("list visits", "err", err)
+	}
 	d := dashboardData{
 		pageData: s.pageWithError(r, "控制台", errMsg),
 		Repos:    repos,
 		Shares:   s.shareRows(shares),
 		NewShare: newShare,
+		Visits:   s.visitRows(visits),
 	}
 	s.rn.render(w, status, "dashboard", d)
 }

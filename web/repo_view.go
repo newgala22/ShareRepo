@@ -72,6 +72,8 @@ type repoView struct {
 	RepoPath      string
 	DefaultBranch string
 	OwnerOnly     bool
+	// VisitPing 非空时表示当前页面需要上报访客停留时长。
+	VisitPing string
 }
 
 type viewer struct {
@@ -253,7 +255,7 @@ func (s *Server) repoLanding(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) repoTree(w http.ResponseWriter, r *http.Request) {
-	v, ok := s.repoViewer(w, r)
+	v, ok := s.repoViewer(w, r, true)
 	if !ok {
 		return
 	}
@@ -292,6 +294,7 @@ func (s *Server) renderTree(w http.ResponseWriter, r *http.Request, v *viewer, i
 	}
 
 	d.pageData = s.newPage(r, repo.Name)
+	d.VisitPing = view.VisitPing
 	d.Header = view.header(repo, ref, "code")
 	if err != nil {
 		// An empty repository has no commits yet.
@@ -361,7 +364,7 @@ func (s *Server) renderTree(w http.ResponseWriter, r *http.Request, v *viewer, i
 }
 
 func (s *Server) repoRaw(w http.ResponseWriter, r *http.Request) {
-	v, ok := s.repoViewer(w, r)
+	v, ok := s.repoViewer(w, r, false)
 	if !ok {
 		return
 	}
@@ -416,7 +419,7 @@ func (s *Server) renderRaw(w http.ResponseWriter, r *http.Request, v *viewer) {
 }
 
 func (s *Server) repoCommits(w http.ResponseWriter, r *http.Request) {
-	v, ok := s.repoViewer(w, r)
+	v, ok := s.repoViewer(w, r, true)
 	if !ok {
 		return
 	}
@@ -433,6 +436,7 @@ func (s *Server) renderCommits(w http.ResponseWriter, r *http.Request, v *viewer
 		pageData: s.newPage(r, repo.Name+" 提交"),
 		Header:   view.header(repo, ref, "commits"),
 	}
+	d.VisitPing = view.VisitPing
 
 	gr, err := gitread.Open(view.RepoPath)
 	if err != nil {
@@ -465,7 +469,7 @@ func (s *Server) renderCommits(w http.ResponseWriter, r *http.Request, v *viewer
 }
 
 func (s *Server) repoCommit(w http.ResponseWriter, r *http.Request) {
-	v, ok := s.repoViewer(w, r)
+	v, ok := s.repoViewer(w, r, true)
 	if !ok {
 		return
 	}
@@ -501,6 +505,7 @@ func (s *Server) renderCommit(w http.ResponseWriter, r *http.Request, v *viewer)
 		Message: commit.Message,
 		IsMerge: commit.IsMerge,
 	}
+	d.VisitPing = view.VisitPing
 	if !commit.IsMerge {
 		text, err := gitread.Diff(r.Context(), view.RepoPath, commit.Hash, diffFetchContext)
 		if err == nil && len(text) > diffMaxSize {
@@ -571,7 +576,8 @@ func (s *Server) shareViewer(repo *store.Repo) *viewer {
 }
 
 // repoViewer 返回仓库页面可用的视图：所有者拿到可管理视图，其他访问者需通过分享校验。
-func (s *Server) repoViewer(w http.ResponseWriter, r *http.Request) (*viewer, bool) {
+// track 为 true 时（HTML 页面）会创建或续期访客会话，原始文件下载不计入访客记录。
+func (s *Server) repoViewer(w http.ResponseWriter, r *http.Request, track bool) (*viewer, bool) {
 	repo, share, err := s.repoContext(r.Context(), r)
 	switch {
 	case repo == nil:
@@ -594,7 +600,11 @@ func (s *Server) repoViewer(w http.ResponseWriter, r *http.Request) (*viewer, bo
 	if err := s.st.TouchShareView(r.Context(), share.ID); err != nil {
 		slog.Warn("touch share view", "err", err)
 	}
-	return s.shareViewer(repo), true
+	v := s.shareViewer(repo)
+	if track && s.beginVisit(w, r, repo, share) {
+		v.View.VisitPing = v.View.BasePath + "/visit/ping"
+	}
+	return v, true
 }
 
 // repoNeedsLogin 处理仓库存在但没有可访问分享的情况：匿名访问引导登录，已登录的其他用户视为不存在。

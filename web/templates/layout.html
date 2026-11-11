@@ -9,7 +9,7 @@
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/static/app.css">
 </head>
-<body>
+<body{{if .VisitPing}} data-visit="{{.VisitPing}}"{{end}}>
   <header class="topbar">
     <div class="topbar__inner">
       <a class="brand" href="/">

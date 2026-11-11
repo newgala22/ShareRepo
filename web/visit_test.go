@@ -1,0 +1,153 @@
+package web
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"sharerepo/internal/config"
+)
+
+func TestClientIPUsesLastForwardedEntry(t *testing.T) {
+	r := httptest.NewRequest(http.MethodGet, "/gala/demo", nil)
+	r.RemoteAddr = "127.0.0.1:1234"
+	r.Header.Set("X-Forwarded-For", "1.2.3.4, 114.114.114.114")
+
+	s := &Server{cfg: config.Config{TrustProxy: true}}
+	if got := s.clientIP(r); got != "114.114.114.114" {
+		t.Fatalf("trusted client ip = %q, want 114.114.114.114", got)
+	}
+
+	s.cfg.TrustProxy = false
+	if got := s.clientIP(r); got != "127.0.0.1" {
+		t.Fatalf("direct client ip = %q, want 127.0.0.1", got)
+	}
+}
+
+func visitCookieFrom(rec *httptest.ResponseRecorder) *http.Cookie {
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == visitCookieName {
+			return c
+		}
+	}
+	return nil
+}
+
+func TestShareVisitTracking(t *testing.T) {
+	f := newShareFixture(t, "")
+	ctx := context.Background()
+
+	// 所有者浏览自己的仓库不计入访客记录。
+	rec := doRequest(t, f.handler, http.MethodGet, "/gala/demo/tree/main", nil, f.session)
+	if c := visitCookieFrom(rec); c != nil {
+		t.Fatal("owner view should not create a visit cookie")
+	}
+	if visits, err := f.st.ListVisitsByOwner(ctx, f.user.ID, 10); err != nil {
+		t.Fatalf("list visits: %v", err)
+	} else if len(visits) != 0 {
+		t.Fatalf("owner visits = %d, want 0", len(visits))
+	}
+
+	// 匿名访问分享页会写入访客 Cookie 并创建一条记录。
+	rec = doRequest(t, f.handler, http.MethodGet, "/gala/demo/tree/main", nil)
+	cookie := visitCookieFrom(rec)
+	if cookie == nil {
+		t.Fatal("visit cookie missing")
+	}
+	if cookie.Path != "/gala/demo" {
+		t.Fatalf("visit cookie path = %q, want /gala/demo", cookie.Path)
+	}
+	if !cookie.HttpOnly {
+		t.Fatal("visit cookie should be HttpOnly")
+	}
+
+	// 上报停留时长。
+	req := httptest.NewRequest(http.MethodPost, "/gala/demo/visit/ping",
+		strings.NewReader(`{"delta_ms":5000}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.AddCookie(cookie)
+	pingRec := httptest.NewRecorder()
+	f.handler.ServeHTTP(pingRec, req)
+	if pingRec.Code != http.StatusNoContent {
+		t.Fatalf("ping status = %d, want 204", pingRec.Code)
+	}
+	if renewed := visitCookieFrom(pingRec); renewed == nil {
+		t.Fatal("ping should renew the visit cookie")
+	}
+
+	visits, err := f.st.ListVisitsByOwner(ctx, f.user.ID, 10)
+	if err != nil {
+		t.Fatalf("list visits: %v", err)
+	}
+	if len(visits) != 1 {
+		t.Fatalf("visit count = %d, want 1", len(visits))
+	}
+	if visits[0].DurationMS != 5000 {
+		t.Fatalf("duration = %d, want 5000", visits[0].DurationMS)
+	}
+	if visits[0].PageViews != 1 {
+		t.Fatalf("page views = %d, want 1", visits[0].PageViews)
+	}
+	if visits[0].RepoName != "demo" {
+		t.Fatalf("repo name = %q, want demo", visits[0].RepoName)
+	}
+	if visits[0].IP == "" || visits[0].Province == "" {
+		t.Fatalf("ip/province = %q/%q", visits[0].IP, visits[0].Province)
+	}
+
+	// 同一访客再次浏览时复用同一条记录，只累加页面浏览数。
+	rec = doRequest(t, f.handler, http.MethodGet, "/gala/demo/tree/main", nil, cookie)
+	if renewed := visitCookieFrom(rec); renewed == nil {
+		t.Fatal("visit cookie should be renewed on page view")
+	} else {
+		cookie = renewed
+	}
+	visits, err = f.st.ListVisitsByOwner(ctx, f.user.ID, 10)
+	if err != nil {
+		t.Fatalf("list visits: %v", err)
+	}
+	if len(visits) != 1 {
+		t.Fatalf("visit count after reload = %d, want 1", len(visits))
+	}
+	if visits[0].PageViews != 2 {
+		t.Fatalf("page views after reload = %d, want 2", visits[0].PageViews)
+	}
+
+	// 伪造 Cookie 不会写入时长。
+	req = httptest.NewRequest(http.MethodPost, "/gala/demo/visit/ping",
+		strings.NewReader(`{"delta_ms":60000}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.AddCookie(&http.Cookie{Name: visitCookieName, Value: "forged|value|1|00"})
+	forgedRec := httptest.NewRecorder()
+	f.handler.ServeHTTP(forgedRec, req)
+	if visits, err = f.st.ListVisitsByOwner(ctx, f.user.ID, 10); err != nil {
+		t.Fatalf("list visits: %v", err)
+	} else if visits[0].DurationMS != 5000 {
+		t.Fatalf("forged ping changed duration to %d", visits[0].DurationMS)
+	}
+}
+
+func TestDashboardShowsVisits(t *testing.T) {
+	f := newShareFixture(t, "")
+	ctx := context.Background()
+
+	// 直接写入一条访客记录，避免依赖页面渲染成功。
+	if err := f.st.CreateVisit(ctx, "visit-1", "legacy-id", f.repo.ID,
+		"203.0.113.7", "浙江省", "Mozilla/5.0", time.Now()); err != nil {
+		t.Fatalf("create visit: %v", err)
+	}
+	if err := f.st.AddVisitDuration(ctx, "visit-1", 65000, time.Now()); err != nil {
+		t.Fatalf("add duration: %v", err)
+	}
+
+	rec := doRequest(t, f.handler, http.MethodGet, "/dashboard", nil, f.session)
+	body := rec.Body.String()
+	for _, want := range []string{"访客记录", "203.0.113.7", "浙江省", "1 分 5 秒", "Mozilla/5.0"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("dashboard lacks %q", want)
+		}
+	}
+}

@@ -116,6 +116,54 @@
       });
   }
 
+  var visitURL = document.body.getAttribute("data-visit");
+  if (visitURL) {
+    trackVisit(visitURL);
+  }
+
+  // 统计页面处于可见状态的停留时长，页面隐藏或关闭时通过 sendBeacon 上报。
+  function trackVisit(url) {
+    var visibleSince = document.visibilityState === "visible" ? performance.now() : null;
+    var pending = 0;
+
+    function flush() {
+      if (visibleSince !== null) {
+        pending += performance.now() - visibleSince;
+        visibleSince = null;
+      }
+      if (document.visibilityState === "visible") {
+        visibleSince = performance.now();
+      }
+      if (pending < 1000) {
+        return;
+      }
+      var delta = Math.round(pending);
+      pending = 0;
+      var payload = '{"delta_ms":' + delta + "}";
+      if (navigator.sendBeacon) {
+        navigator.sendBeacon(url, new Blob([payload], { type: "application/json" }));
+      } else {
+        fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: payload,
+          credentials: "same-origin",
+          keepalive: true
+        });
+      }
+    }
+
+    document.addEventListener("visibilitychange", function () {
+      if (document.visibilityState === "hidden") {
+        flush();
+      } else if (visibleSince === null) {
+        visibleSince = performance.now();
+      }
+    });
+    window.addEventListener("pagehide", flush);
+    setInterval(flush, 30000);
+  }
+
   function copyText(btn) {
     var text = btn.getAttribute("data-copy");
     if (!text || !navigator.clipboard) {

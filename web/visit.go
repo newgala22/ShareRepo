@@ -1,0 +1,226 @@
+package web
+
+import (
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"sharerepo/internal/geoip"
+	"sharerepo/internal/store"
+)
+
+const (
+	visitCookieName = "oh_visit"
+	// visitIdleTTL 是一次访客会话的闲置有效期，页面每次打开或上报都会续期。
+	visitIdleTTL = 30 * time.Minute
+	// maxVisitDelta 单次上报允许的最大活跃时长，防止异常数据把停留时间撑大。
+	maxVisitDelta = 30 * time.Minute
+	maxUserAgent  = 300
+)
+
+// beginVisit 为分享访问者创建或复用访客会话：同一浏览器在有效期内连续浏览同一个分享时复用同一条记录。
+func (s *Server) beginVisit(w http.ResponseWriter, r *http.Request, repo *store.Repo, share *store.Share) bool {
+	now := time.Now()
+	if id, shareID, ok := s.visitCookieValue(r); ok && shareID == share.ID {
+		if err := s.st.TouchVisit(r.Context(), id, now); err == nil {
+			s.setVisitCookie(w, repo, id, shareID, now)
+			return true
+		}
+	}
+
+	id, err := randomToken()
+	if err != nil {
+		slog.Error("generate visit id", "err", err)
+		return false
+	}
+	ip := s.clientIP(r)
+	province := geoip.Lookup(ip)
+	ua := truncateText(r.UserAgent(), maxUserAgent)
+	if err := s.st.CreateVisit(r.Context(), id, share.ID, repo.ID, ip, province, ua, now); err != nil {
+		slog.Error("create visit", "err", err)
+		return false
+	}
+	s.setVisitCookie(w, repo, id, share.ID, now)
+	return true
+}
+
+// setVisitCookie 写入访客会话 Cookie，Path 限定在仓库路径下，随页面浏览续期。
+func (s *Server) setVisitCookie(w http.ResponseWriter, repo *store.Repo, visitID, shareID string, now time.Time) {
+	expires := now.Add(visitIdleTTL)
+	http.SetCookie(w, &http.Cookie{
+		Name:     visitCookieName,
+		Value:    signVisitCookie(s.cfg.Secret, visitID, shareID, expires.Unix()),
+		Path:     repoBase(repo.OwnerUsername, repo.Name),
+		HttpOnly: true,
+		Secure:   s.cfg.SessionSecure,
+		SameSite: http.SameSiteLaxMode,
+		Expires:  expires,
+		MaxAge:   int(visitIdleTTL.Seconds()),
+	})
+}
+
+// visitCookieValue 校验访客 Cookie 的签名与过期时间，返回访客 ID 与分享 ID。
+func (s *Server) visitCookieValue(r *http.Request) (visitID, shareID string, ok bool) {
+	cookie, err := r.Cookie(visitCookieName)
+	if err != nil {
+		return "", "", false
+	}
+	parts := strings.Split(cookie.Value, "|")
+	if len(parts) != 4 {
+		return "", "", false
+	}
+	exp, err := strconv.ParseInt(parts[2], 10, 64)
+	if err != nil || time.Now().Unix() >= exp {
+		return "", "", false
+	}
+	mac := hmac.New(sha256.New, []byte(s.cfg.Secret))
+	mac.Write([]byte(parts[0] + "|" + parts[1] + "|" + parts[2]))
+	expected := hex.EncodeToString(mac.Sum(nil))
+	if subtle.ConstantTimeCompare([]byte(parts[3]), []byte(expected)) != 1 {
+		return "", "", false
+	}
+	return parts[0], parts[1], true
+}
+
+func signVisitCookie(secret, visitID, shareID string, exp int64) string {
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte(visitID + "|" + shareID + "|" + strconv.FormatInt(exp, 10)))
+	return visitID + "|" + shareID + "|" + strconv.FormatInt(exp, 10) + "|" + hex.EncodeToString(mac.Sum(nil))
+}
+
+// visitPing 接收前端上报的当前页面活跃时长，并累积到对应访客记录。
+func (s *Server) visitPing(w http.ResponseWriter, r *http.Request) {
+	repo, share, err := s.repoContext(r.Context(), r)
+	if repo == nil || share == nil || err != nil {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	visitID, shareID, ok := s.visitCookieValue(r)
+	if !ok || shareID != share.ID {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+
+	var payload struct {
+		DeltaMS int64 `json:"delta_ms"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&payload); err != nil {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	delta := payload.DeltaMS
+	if delta < 0 {
+		delta = 0
+	}
+	if limit := int64(maxVisitDelta / time.Millisecond); delta > limit {
+		delta = limit
+	}
+
+	now := time.Now()
+	if err := s.st.AddVisitDuration(r.Context(), visitID, delta, now); err != nil {
+		slog.Warn("add visit duration", "err", err)
+	}
+	s.setVisitCookie(w, repo, visitID, shareID, now)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// clientIP 返回访客 IP：位于反向代理之后时优先读取代理写入的转发头。
+// Caddy 会把直连客户端 IP 追加到 X-Forwarded-For 末尾，取最后一项可避免客户端伪造。
+func (s *Server) clientIP(r *http.Request) string {
+	if s.cfg.TrustProxy {
+		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+			parts := strings.Split(xff, ",")
+			last := strings.TrimSpace(parts[len(parts)-1])
+			if ip := net.ParseIP(last); ip != nil {
+				return ip.String()
+			}
+		}
+		if xr := strings.TrimSpace(r.Header.Get("X-Real-IP")); xr != "" {
+			if ip := net.ParseIP(xr); ip != nil {
+				return ip.String()
+			}
+		}
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		return ip.String()
+	}
+	return host
+}
+
+// visitRow 是控制台访客列表中的一行，时间与时长已格式化为可读文本。
+type visitRow struct {
+	When      string
+	Duration  string
+	IP        string
+	Province  string
+	RepoName  string
+	PageViews int64
+	UserAgent string
+}
+
+func (s *Server) visitRows(visits []store.Visit) []visitRow {
+	rows := make([]visitRow, 0, len(visits))
+	for _, v := range visits {
+		rows = append(rows, visitRow{
+			When:      v.StartedAt.Format("2006-01-02 15:04:05"),
+			Duration:  formatVisitDuration(v.DurationMS),
+			IP:        v.IP,
+			Province:  v.Province,
+			RepoName:  v.RepoName,
+			PageViews: v.PageViews,
+			UserAgent: truncateText(v.UserAgent, 100),
+		})
+	}
+	return rows
+}
+
+// formatVisitDuration 把毫秒时长转换为「N 秒 / N 分 N 秒 / N 小时 N 分」。
+func formatVisitDuration(ms int64) string {
+	if ms < 1000 {
+		return "不足 1 秒"
+	}
+	d := time.Duration(ms) * time.Millisecond
+	switch {
+	case d < time.Minute:
+		return strconv.Itoa(int(d.Seconds())) + " 秒"
+	case d < time.Hour:
+		return fmt.Sprintf("%d 分 %d 秒", int(d.Minutes()), int(d.Seconds())%60)
+	default:
+		return fmt.Sprintf("%d 小时 %d 分", int(d.Hours()), int(d.Minutes())%60)
+	}
+}
+
+// truncateText 按字符截断过长文本，超长时追加省略号。
+func truncateText(s string, max int) string {
+	if len(s) <= max {
+		return s
+	}
+	runes := []rune(s)
+	if len(runes) <= max {
+		return s
+	}
+	return string(runes[:max]) + "…"
+}
+
+func randomToken() (string, error) {
+	buf := make([]byte, 16)
+	if _, err := rand.Read(buf); err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(buf), nil
+}

@@ -90,6 +90,22 @@ CREATE TABLE IF NOT EXISTS shares (
 	created_at    INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS shares_repo_id ON shares(repo_id);
+
+CREATE TABLE IF NOT EXISTS visits (
+	id           TEXT PRIMARY KEY,
+	share_id     TEXT NOT NULL REFERENCES shares(id) ON DELETE CASCADE,
+	repo_id      INTEGER NOT NULL REFERENCES repos(id) ON DELETE CASCADE,
+	ip           TEXT NOT NULL DEFAULT '',
+	province     TEXT NOT NULL DEFAULT '',
+	user_agent   TEXT NOT NULL DEFAULT '',
+	started_at   INTEGER NOT NULL,
+	last_seen_at INTEGER NOT NULL,
+	duration_ms  INTEGER NOT NULL DEFAULT 0,
+	page_views   INTEGER NOT NULL DEFAULT 1
+);
+CREATE INDEX IF NOT EXISTS visits_share_id ON visits(share_id);
+CREATE INDEX IF NOT EXISTS visits_repo_id ON visits(repo_id);
+CREATE INDEX IF NOT EXISTS visits_started_at ON visits(started_at);
 `
 
 // migrate 建表并对旧版本数据库做增量迁移，保证已有数据可平滑升级。

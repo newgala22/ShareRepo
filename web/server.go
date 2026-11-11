@@ -71,6 +71,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	// 所有者看到可管理视图，其他访问者按分享设置校验。早期随机 ID 链接会跳转到新地址。
 	mux.HandleFunc("GET /s/{id}", s.legacyShare)
 	mux.HandleFunc("POST /{owner}/{repo}/unlock", s.repoUnlock)
+	mux.HandleFunc("POST /{owner}/{repo}/visit/ping", s.visitPing)
 	mux.HandleFunc("GET /{owner}/{repo}", s.repoLanding)
 	mux.HandleFunc("GET /{owner}/{repo}/tree/{ref}", s.repoTree)
 	mux.HandleFunc("GET /{owner}/{repo}/raw/{ref}", s.repoRaw)

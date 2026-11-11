@@ -329,6 +329,19 @@ pre {
   font-size: 15px;
 }
 
+/* 面板标题与右侧操作按钮（如刷新访客记录）。 */
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.panel-head h2 {
+  margin: 0;
+}
+
 .notice {
   border-left: 3px solid var(--accent);
   background: var(--bg-soft);
@@ -1128,6 +1141,42 @@ pre {
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
+}
+
+.visit-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.visit-row {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.visit-row:last-child {
+  border-bottom: 0;
+}
+
+.visit-row__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.visit-row__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 2px;
+}
+
+.visit-row__ua {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .gate-error {
