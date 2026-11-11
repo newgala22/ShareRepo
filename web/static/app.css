@@ -6,6 +6,10 @@
   --fg: #1f2328;
   --muted: #656d76;
   --border: #d0d7de;
+  --diff-add-bg: #e6ffec;
+  --diff-del-bg: #ffebe9;
+  --diff-add-num-bg: #ccffd8;
+  --diff-del-num-bg: #ffd7d5;
   --accent: #1f883d;
   --accent-hover: #1a7f37;
   --accent-fg: #ffffff;
@@ -37,6 +41,10 @@
     --fg: #e6edf3;
     --muted: #8b949e;
     --border: #30363d;
+    --diff-add-bg: rgba(46, 160, 67, 0.15);
+    --diff-del-bg: rgba(248, 81, 73, 0.1);
+    --diff-add-num-bg: rgba(46, 160, 67, 0.25);
+    --diff-del-num-bg: rgba(248, 81, 73, 0.25);
     --accent: #2ea043;
     --accent-hover: #3fb950;
     --accent-fg: #ffffff;
@@ -65,6 +73,10 @@
   --fg: #e6edf3;
   --muted: #8b949e;
   --border: #30363d;
+  --diff-add-bg: rgba(46, 160, 67, 0.15);
+  --diff-del-bg: rgba(248, 81, 73, 0.1);
+  --diff-add-num-bg: rgba(46, 160, 67, 0.25);
+  --diff-del-num-bg: rgba(248, 81, 73, 0.25);
   --accent: #2ea043;
   --accent-hover: #3fb950;
   --accent-fg: #ffffff;
@@ -891,34 +903,180 @@ pre {
 .diff {
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  overflow-x: auto;
   font-family: var(--mono);
   font-size: 12.5px;
   line-height: 1.65;
 }
 
-.diff-line {
-  display: block;
-  min-height: 19px;
-  padding: 0 12px;
+/* 对齐 GitHub 提交页的代码区宽度：1280px 容器减去左右各 32px 内边距，即 1216px；
+   窄屏时退化为视口宽度，避免横向溢出。 */
+.diff--wide {
+  --diff-width: min(1216px, calc(100vw - 40px));
+  width: var(--diff-width);
+  margin-inline: calc((100% - var(--diff-width)) / 2);
+}
+
+.diff-file + .diff-file {
+  border-top: 1px solid var(--border);
+}
+
+.diff-file-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  background: var(--bg-soft);
+  font-weight: 600;
   white-space: pre;
 }
 
-.diff-add {
-  background: rgba(46, 160, 67, 0.12);
+.diff-tag {
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
 }
 
-.diff-del {
-  background: rgba(248, 81, 73, 0.12);
+/* 相邻小块直接相接，由 hunk 头行自然分隔，与 GitHub 一致。 */
+
+/* 双栏布局：左右两栏各占一半宽度，超长行在各自栏内自动换行。 */
+.diff-grid {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr) 52px minmax(0, 1fr);
 }
 
-.diff-hunk {
-  color: var(--accent);
+.diff-num {
+  padding: 0 8px;
+  text-align: right;
+  color: var(--muted);
+  background: var(--bg-inset);
+  user-select: none;
+}
+
+.diff-code {
+  padding: 0 10px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* 折叠的上下文分段：display: contents 让其中的行继续参与外层 grid 的对齐。 */
+.diff-chunk {
+  display: contents;
+}
+
+.diff-chunk[hidden] {
+  display: none;
+}
+
+/* 文件末尾的向下展开按钮行，横跨两栏。 */
+.diff-expand-row {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: center;
+  padding: 1px;
   background: var(--bg-soft);
 }
 
-.diff-meta {
+/* GitHub 风格的上下文展开按钮：默认用于底部整行，头部内则收窄。 */
+.diff-expand-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 72px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.diff-expand-btn[hidden] {
+  display: none;
+}
+
+.diff-expand-btn:hover {
+  background: var(--bg-inset);
+}
+
+.diff-expand-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* 分段全部展开后由脚本隐藏按钮行，显式覆盖 display: flex。 */
+.diff-expand-row[hidden] {
+  display: none;
+}
+
+/* hunk 头行：左侧为展开按钮区，右侧是 "@@ -a,b +c,d @@" 行号范围。 */
+.diff-hunk-row {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: stretch;
+  color: var(--accent);
+  background: var(--bg-soft);
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+
+.diff-hunk-actions {
+  flex: 0 0 52px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.diff-hunk-actions .diff-expand-btn {
+  width: 44px;
+  height: 16px;
+  border-radius: 2px;
+}
+
+.diff-hunk-actions .diff-expand-btn--merge {
+  height: 20px;
+}
+
+.diff-hunk-title {
+  flex: 1;
+  min-width: 0;
+  padding: 2px 10px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.diff-meta-row {
+  grid-column: 1 / -1;
+  padding: 0 12px;
   color: var(--muted);
+  background: var(--bg-inset);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* 增删行配色对齐 GitHub Primer：行号格颜色更实，代码格更浅。 */
+.diff-add {
+  background: var(--diff-add-bg);
+}
+
+.diff-del {
+  background: var(--diff-del-bg);
+}
+
+.diff-num.diff-add {
+  background: var(--diff-add-num-bg);
+}
+
+.diff-num.diff-del {
+  background: var(--diff-del-num-bg);
+}
+
+/* 另一侧为空的行，用更浅的底色表示占位。 */
+.diff-empty {
   background: var(--bg-soft);
 }
 

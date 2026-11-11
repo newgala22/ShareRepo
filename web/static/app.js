@@ -38,6 +38,46 @@
     });
   }
 
+  var expandButtons = document.querySelectorAll(".diff-expand-btn");
+  for (var j = 0; j < expandButtons.length; j++) {
+    expandButtons[j].addEventListener("click", function () {
+      expandDiff(this);
+    });
+  }
+
+  // 展开 diff 中被折叠的一段上下文；同一间隙的上下两个按钮共享不同分段。
+  function expandDiff(btn) {
+    var gap = btn.getAttribute("data-gap");
+    var dir = btn.getAttribute("data-dir");
+    var selector = '.diff-chunk[data-gap="' + gap + '"][hidden]';
+    var chunks = document.querySelectorAll(selector);
+    if (!chunks.length) {
+      return;
+    }
+    if (dir === "all") {
+      // 间隙较窄时合并为一个双向按钮，一次展开全部上下文。
+      for (var i = 0; i < chunks.length; i++) {
+        chunks[i].hidden = false;
+      }
+    } else {
+      chunks[dir === "up" ? chunks.length - 1 : 0].hidden = false;
+    }
+
+    // 该间隙的上下文全部展开后，隐藏对应按钮；底部整行按钮连同所在行一起收起。
+    if (document.querySelector(selector)) {
+      return;
+    }
+    var btns = document.querySelectorAll('.diff-expand-btn[data-gap="' + gap + '"]');
+    for (var k = 0; k < btns.length; k++) {
+      var row = btns[k].closest(".diff-expand-row");
+      if (row) {
+        row.hidden = true;
+      } else {
+        btns[k].hidden = true;
+      }
+    }
+  }
+
   function autoUnlock(el) {
     var raw = location.hash.slice(3);
     var password = raw;

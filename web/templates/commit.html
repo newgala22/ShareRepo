@@ -15,10 +15,89 @@
 {{if .IsMerge}}
 <div class="notice">合并提交，暂不展示 diff。</div>
 {{else if .Diff}}
-<section class="diff">
-  {{range .Diff}}<span class="diff-line diff-{{.Kind}}">{{.Text}}</span>{{end}}
+<section class="diff diff--wide">
+  {{range .Diff}}
+  <div class="diff-file">
+    <div class="diff-file-head">
+      <span class="diff-file-path">{{.Path}}</span>
+      {{if eq .Status "added"}}<span class="diff-tag">新增</span>{{end}}
+      {{if eq .Status "deleted"}}<span class="diff-tag">删除</span>{{end}}
+      {{if eq .Status "renamed"}}<span class="diff-tag">重命名</span>{{end}}
+      {{if eq .Status "binary"}}<span class="diff-tag">二进制</span>{{end}}
+    </div>
+    {{if .Hunks}}
+    {{range $h := .Hunks}}
+    <div class="diff-hunk">
+      <div class="diff-grid">
+        {{range $chunk := $h.BeforeChunks}}
+        <div class="diff-chunk" data-gap="{{$chunk.Gap}}" hidden>{{template "diff_rows" $chunk}}</div>
+        {{end}}
+        <div class="diff-hunk-row">
+          <div class="diff-hunk-actions">
+            {{if $h.Gap}}
+            {{if $h.Gap.Merged}}
+            <button type="button" class="diff-expand-btn diff-expand-btn--merge"
+                    data-gap="{{$h.Gap.UpGap}}" data-dir="all"
+                    title="展开隐藏的 {{$h.Gap.Lines}} 行" aria-label="展开隐藏的 {{$h.Gap.Lines}} 行">
+              <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true">
+                <path d="m8.177.677 2.896 2.896a.25.25 0 0 1-.177.427H8.75v1.25a.75.75 0 0 1-1.5 0V4H5.104a.25.25 0 0 1-.177-.427L7.823.677a.25.25 0 0 1 .354 0ZM7.25 10.75a.75.75 0 0 1 1.5 0V12h2.146a.25.25 0 0 1 .177.427l-2.896 2.896a.25.25 0 0 1-.354 0l-2.896-2.896A.25.25 0 0 1 5.104 12H7.25v-1.25Zm-5-2a.75.75 0 0 0 0-1.5h-.5a.75.75 0 0 0 0 1.5h.5ZM6 8a.75.75 0 0 1-.75.75h-.5a.75.75 0 0 1 0-1.5h.5A.75.75 0 0 1 6 8Zm2.25.75a.75.75 0 0 0 0-1.5h-.5a.75.75 0 0 0 0 1.5h.5ZM12 8a.75.75 0 0 1-.75.75h-.5a.75.75 0 0 1 0-1.5h.5A.75.75 0 0 1 12 8Zm2.25.75a.75.75 0 0 0 0-1.5h-.5a.75.75 0 0 0 0 1.5h.5Z"></path>
+              </svg>
+            </button>
+            {{else}}
+            {{if $h.Gap.HasDown}}
+            <button type="button" class="diff-expand-btn" data-gap="{{$h.Gap.DownGap}}" data-dir="down"
+                    title="展开下方 20 行" aria-label="展开下方 20 行">
+              <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true">
+                <path d="m8.177 14.323 2.896-2.896a.25.25 0 0 0-.177-.427H8.75V7.764a.75.75 0 1 0-1.5 0V11H5.104a.25.25 0 0 0-.177.427l2.896 2.896a.25.25 0 0 0 .354 0ZM2.25 5a.75.75 0 0 0 0-1.5h-.5a.75.75 0 0 0 0 1.5h.5ZM6 4.25a.75.75 0 0 1-.75.75h-.5a.75.75 0 0 1 0-1.5h.5a.75.75 0 0 1 .75.75ZM8.25 5a.75.75 0 0 0 0-1.5h-.5a.75.75 0 0 0 0 1.5h.5ZM12 4.25a.75.75 0 0 1-.75.75h-.5a.75.75 0 0 1 0-1.5h.5a.75.75 0 0 1 .75.75Zm2.25.75a.75.75 0 0 0 0-1.5h-.5a.75.75 0 0 0 0 1.5h.5Z"></path>
+              </svg>
+            </button>
+            {{end}}
+            <button type="button" class="diff-expand-btn" data-gap="{{$h.Gap.UpGap}}" data-dir="up"
+                    title="展开上方 20 行" aria-label="展开上方 20 行">
+              <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true">
+                <path d="M7.823 1.677 4.927 4.573A.25.25 0 0 0 5.104 5H7.25v3.236a.75.75 0 1 0 1.5 0V5h2.146a.25.25 0 0 0 .177-.427L8.177 1.677a.25.25 0 0 0-.354 0ZM13.75 11a.75.75 0 0 0 0 1.5h.5a.75.75 0 0 0 0-1.5h-.5Zm-3.75.75a.75.75 0 0 1 .75-.75h.5a.75.75 0 0 1 0 1.5h-.5a.75.75 0 0 1-.75-.75ZM7.75 11a.75.75 0 0 0 0 1.5h.5a.75.75 0 0 0 0-1.5h-.5ZM4 11.75a.75.75 0 0 1 .75-.75h.5a.75.75 0 0 1 0 1.5h-.5a.75.75 0 0 1-.75-.75ZM1.75 11a.75.75 0 0 0 0 1.5h.5a.75.75 0 0 0 0-1.5h-.5Z"></path>
+              </svg>
+            </button>
+            {{end}}
+            {{end}}
+          </div>
+          <span class="diff-hunk-title">{{$h.Header}}</span>
+        </div>
+        {{template "diff_rows" $h}}
+        {{range $chunk := $h.AfterChunks}}
+        <div class="diff-chunk" data-gap="{{$chunk.Gap}}" hidden>{{template "diff_rows" $chunk}}</div>
+        {{end}}
+        {{if $h.BottomGap}}
+        <div class="diff-expand-row">
+          <button type="button" class="diff-expand-btn" data-gap="{{$h.BottomGap}}" data-dir="down"
+                  title="展开下方 20 行" aria-label="展开下方 20 行">
+            <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true">
+              <path d="m8.177 14.323 2.896-2.896a.25.25 0 0 0-.177-.427H8.75V7.764a.75.75 0 1 0-1.5 0V11H5.104a.25.25 0 0 0-.177.427l2.896 2.896a.25.25 0 0 0 .354 0ZM2.25 5a.75.75 0 0 0 0-1.5h-.5a.75.75 0 0 0 0 1.5h.5ZM6 4.25a.75.75 0 0 1-.75.75h-.5a.75.75 0 0 1 0-1.5h.5a.75.75 0 0 1 .75.75ZM8.25 5a.75.75 0 0 0 0-1.5h-.5a.75.75 0 0 0 0 1.5h.5ZM12 4.25a.75.75 0 0 1-.75.75h-.5a.75.75 0 0 1 0-1.5h.5a.75.75 0 0 1 .75.75Zm2.25.75a.75.75 0 0 0 0-1.5h-.5a.75.75 0 0 0 0 1.5h.5Z"></path>
+            </svg>
+          </button>
+        </div>
+        {{end}}
+      </div>
+    </div>
+    {{end}}
+    {{else if eq .Status "binary"}}
+    <div class="notice">二进制文件，无法展示文本 diff。</div>
+    {{end}}
+  </div>
+  {{end}}
 </section>
 {{else}}
 <div class="notice">这次提交没有可展示的文件变更。</div>
 {{end}}
 {{end}}
+
+{{define "diff_rows"}}{{range .Rows}}
+{{if .Meta}}
+<div class="diff-meta-row">{{.Meta}}</div>
+{{else}}
+<div class="diff-num diff-{{.Left.Kind}}">{{if .Left.LineNo}}{{.Left.LineNo}}{{end}}</div>
+<div class="diff-code diff-{{.Left.Kind}}">{{.Left.Text}}</div>
+<div class="diff-num diff-{{.Right.Kind}}">{{if .Right.LineNo}}{{.Right.LineNo}}{{end}}</div>
+<div class="diff-code diff-{{.Right.Kind}}">{{.Right.Text}}</div>
+{{end}}
+{{end}}{{end}}

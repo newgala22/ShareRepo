@@ -308,12 +308,13 @@ func CommitCount(ctx context.Context, repoDir, commitHash string) (int, error) {
 	return n, nil
 }
 
-// Diff returns a unified diff for one commit using the git CLI. Merge commits
-// produce an empty diff, which callers should handle separately.
-func Diff(ctx context.Context, repoDir, sha string) (string, error) {
+// Diff 用 git CLI 生成一次提交的 unified diff。contextLines 为变更行前后保留的上下文行数，
+// 页面可据此折叠并逐步展开。合并提交不产生 diff，由调用方单独处理。
+func Diff(ctx context.Context, repoDir, sha string, contextLines int) (string, error) {
 	cmd := exec.CommandContext(ctx, "git",
 		"--git-dir", repoDir,
-		"show", "--no-color", "--format=", "--patch", "--find-renames", "--no-ext-diff", sha,
+		"show", "--no-color", "--format=", "--patch", "--find-renames", "--no-ext-diff",
+		"--unified="+strconv.Itoa(contextLines), sha,
 	)
 	out, err := cmd.Output()
 	if err != nil {

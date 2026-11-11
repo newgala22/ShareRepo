@@ -55,6 +55,13 @@ const (
 	maxRenderSize = 1 << 20  // 1 MB for inline preview
 	maxRawSize    = 50 << 20 // 50 MB for raw download
 	commitPerPage = 25
+
+	// diff 首屏保留的上下文行数、额外抓取用于折叠展开的上下文行数，
+	// 以及每次点击展开按钮显示的上下文行数。
+	diffKeepContext  = 3
+	diffFetchContext = 100
+	diffExpandStep   = 20
+	diffMaxSize      = 2 << 20 // diff 超过 2MB 时退回默认上下文，避免页面过大
 )
 
 type repoView struct {
@@ -147,9 +154,58 @@ type commitsPageData struct {
 	Empty    bool
 }
 
-type diffLine struct {
-	Kind string
-	Text string
+// diffCell 是双栏 diff 中单侧的单元格；Kind 为 ctx / add / del / empty。
+type diffCell struct {
+	Kind   string
+	LineNo int
+	Text   string
+}
+
+// diffRow 是一行双栏 diff：左侧对应旧文件，右侧对应新文件。
+type diffRow struct {
+	Left  diffCell
+	Right diffCell
+	// Meta 非空时表示需横跨两栏展示的提示行（如 "\ No newline at end of file"）。
+	Meta string
+}
+
+// diffChunk 是被折叠的一段上下文，点击展开按钮时整段显示。
+type diffChunk struct {
+	Rows []diffRow
+	Gap  string
+}
+
+// diffGap 描述本块上方被折叠的上下文，以及头部展开按钮的形态。
+type diffGap struct {
+	// Merged 为 true 时间隙较窄，用一个上下双向箭头一次性展开全部；
+	// 否则上下各一个按钮，每次展开 diffExpandStep 行。
+	Merged  bool
+	Lines   int
+	UpGap   string
+	DownGap string
+	HasDown bool
+}
+
+type diffHunk struct {
+	Header string
+	Rows   []diffRow
+	// Gap 非空表示本块头部之前存在隐藏上下文。
+	Gap *diffGap
+	// BeforeChunks 是本块头部之前的隐藏上下文（间隙靠近本块的一段）。
+	BeforeChunks []diffChunk
+	// AfterChunks 是本块末尾的隐藏上下文（间隙靠近本块的一段，或文件末尾）。
+	AfterChunks []diffChunk
+	// BottomGap 非空表示在块底部显示向下展开按钮（文件末尾或跨原始 hunk 的间隙）。
+	BottomGap string
+}
+
+type diffFile struct {
+	Path    string
+	OldPath string
+	NewPath string
+	// Status：""（普通改动）/ added / deleted / renamed / binary
+	Status string
+	Hunks  []diffHunk
 }
 
 type commitPageData struct {
@@ -157,7 +213,7 @@ type commitPageData struct {
 	Header  repoHeader
 	Commit  commitRow
 	Message string
-	Diff    []diffLine
+	Diff    []diffFile
 	IsMerge bool
 }
 
@@ -419,7 +475,11 @@ func (s *Server) renderCommit(w http.ResponseWriter, r *http.Request, v *viewer)
 		IsMerge: commit.IsMerge,
 	}
 	if !commit.IsMerge {
-		text, err := gitread.Diff(r.Context(), view.RepoPath, commit.Hash)
+		text, err := gitread.Diff(r.Context(), view.RepoPath, commit.Hash, diffFetchContext)
+		if err == nil && len(text) > diffMaxSize {
+			// 超大 diff 退回默认上下文，避免响应体过大。
+			text, err = gitread.Diff(r.Context(), view.RepoPath, commit.Hash, diffKeepContext)
+		}
 		if err != nil {
 			slog.Error("commit diff", "err", err)
 			d.Err = "无法生成这次提交的 diff"
@@ -586,38 +646,381 @@ func buildFileView(content []byte, name, backLink, rawLink string) *fileViewData
 	return fv
 }
 
-// parseDiff 把统一 diff 文本按行分类（元信息、hunk、增删、上下文），供模板着色。
-func parseDiff(text string) []diffLine {
+// hunkHeaderRe 匹配 "@@ -旧起点,行数 +新起点,行数 @@" 形式的 hunk 头。
+var hunkHeaderRe = regexp.MustCompile(`^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@`)
+
+// parseDiff 把统一 diff 文本解析为按文件、按 hunk 组织的双栏结构：
+// 连续的删除行与新增行按顺序左右配对，多出的行在另一侧留空。
+func parseDiff(text string) []diffFile {
 	text = strings.TrimRight(text, "\n")
 	if text == "" {
 		return nil
 	}
-	raw := strings.Split(text, "\n")
-	lines := make([]diffLine, 0, len(raw))
-	for _, line := range raw {
-		kind := "ctx"
-		switch {
-		case strings.HasPrefix(line, "diff --git"),
-			strings.HasPrefix(line, "index "),
-			strings.HasPrefix(line, "new file mode"),
-			strings.HasPrefix(line, "deleted file mode"),
-			strings.HasPrefix(line, "similarity index"),
-			strings.HasPrefix(line, "rename from"),
-			strings.HasPrefix(line, "rename to"),
-			strings.HasPrefix(line, "--- "),
-			strings.HasPrefix(line, "+++ "),
-			strings.HasPrefix(line, "Binary files"):
-			kind = "meta"
-		case strings.HasPrefix(line, "@@"):
-			kind = "hunk"
-		case strings.HasPrefix(line, "+"):
-			kind = "add"
-		case strings.HasPrefix(line, "-"):
-			kind = "del"
+
+	var (
+		files []diffFile
+		cur   *diffFile
+		hunk  *diffHunk
+		oldNo int
+		newNo int
+		dels  []diffCell
+		adds  []diffCell
+	)
+
+	flush := func() {
+		if hunk == nil {
+			dels, adds = nil, nil
+			return
 		}
-		lines = append(lines, diffLine{Kind: kind, Text: line})
+		n := len(dels)
+		if len(adds) > n {
+			n = len(adds)
+		}
+		for i := 0; i < n; i++ {
+			row := diffRow{
+				Left:  diffCell{Kind: "empty"},
+				Right: diffCell{Kind: "empty"},
+			}
+			if i < len(dels) {
+				row.Left = dels[i]
+			}
+			if i < len(adds) {
+				row.Right = adds[i]
+			}
+			hunk.Rows = append(hunk.Rows, row)
+		}
+		dels, adds = nil, nil
 	}
-	return lines
+
+	for _, line := range strings.Split(text, "\n") {
+		if strings.HasPrefix(line, "diff --git ") {
+			flush()
+			files = append(files, diffFile{})
+			cur = &files[len(files)-1]
+			hunk = nil
+			cur.OldPath, cur.NewPath = gitHeaderPaths(line)
+			continue
+		}
+		if cur == nil {
+			continue
+		}
+
+		if strings.HasPrefix(line, "@@") {
+			flush()
+			oldNo, newNo = hunkStarts(line)
+			cur.Hunks = append(cur.Hunks, diffHunk{Header: line})
+			hunk = &cur.Hunks[len(cur.Hunks)-1]
+			continue
+		}
+
+		if hunk == nil {
+			switch {
+			case strings.HasPrefix(line, "new file mode"):
+				cur.Status = "added"
+			case strings.HasPrefix(line, "deleted file mode"):
+				cur.Status = "deleted"
+			case strings.HasPrefix(line, "rename from "):
+				cur.Status = "renamed"
+				cur.OldPath = strings.TrimPrefix(line, "rename from ")
+			case strings.HasPrefix(line, "rename to "):
+				cur.Status = "renamed"
+				cur.NewPath = strings.TrimPrefix(line, "rename to ")
+			case strings.HasPrefix(line, "Binary files"):
+				cur.Status = "binary"
+			case strings.HasPrefix(line, "--- "):
+				cur.OldPath = stripDiffPath(strings.TrimPrefix(line, "--- "))
+			case strings.HasPrefix(line, "+++ "):
+				cur.NewPath = stripDiffPath(strings.TrimPrefix(line, "+++ "))
+			}
+			continue
+		}
+
+		if line == "" {
+			continue
+		}
+		switch line[0] {
+		case '-':
+			dels = append(dels, diffCell{Kind: "del", LineNo: oldNo, Text: line[1:]})
+			oldNo++
+		case '+':
+			adds = append(adds, diffCell{Kind: "add", LineNo: newNo, Text: line[1:]})
+			newNo++
+		case ' ':
+			flush()
+			text := line[1:]
+			hunk.Rows = append(hunk.Rows, diffRow{
+				Left:  diffCell{Kind: "ctx", LineNo: oldNo, Text: text},
+				Right: diffCell{Kind: "ctx", LineNo: newNo, Text: text},
+			})
+			oldNo++
+			newNo++
+		case '\\':
+			flush()
+			hunk.Rows = append(hunk.Rows, diffRow{Meta: line})
+		}
+	}
+	flush()
+
+	for i := range files {
+		files[i].Path = diffFilePath(&files[i])
+		hunks := make([]diffHunk, 0, len(files[i].Hunks))
+		for hi, h := range files[i].Hunks {
+			hunks = append(hunks, splitHunk(h, i, hi)...)
+		}
+		files[i].Hunks = hunks
+	}
+	return files
+}
+
+// splitHunk 按 GitHub 的规则把一个 hunk 拆成若干小块：相距超过 2*diffKeepContext
+// 行上下文的变更属于不同小块；每块只保留变更行附近的 diffKeepContext 行上下文，
+// 其余上下文按 diffExpandStep 行一段折叠，交给页面上的展开按钮逐段显示。
+func splitHunk(h diffHunk, fileIdx, hunkIdx int) []diffHunk {
+	suffix := hunkSuffix(h.Header)
+
+	var changes []int
+	for i, row := range h.Rows {
+		if row.Left.Kind == "del" || row.Right.Kind == "add" {
+			changes = append(changes, i)
+		}
+	}
+	if len(changes) == 0 {
+		h.Header = diffHunkHeader(h.Rows, suffix)
+		return []diffHunk{h}
+	}
+
+	// 把变更行按间隔分组，间隔不超过 2*diffKeepContext 行上下文时视为同一块，
+	// 与 git -U3 合并 hunk 的规则一致。
+	type group struct{ first, last int }
+	groups := []group{{changes[0], changes[0]}}
+	for _, idx := range changes[1:] {
+		g := &groups[len(groups)-1]
+		if idx-g.last-1 <= 2*diffKeepContext {
+			g.last = idx
+			continue
+		}
+		groups = append(groups, group{idx, idx})
+	}
+
+	type span struct{ start, end int }
+	spans := make([]span, len(groups))
+	for i, g := range groups {
+		start := g.first - diffKeepContext
+		if start < 0 {
+			start = 0
+		}
+		end := g.last + 1 + diffKeepContext
+		if end > len(h.Rows) {
+			end = len(h.Rows)
+		}
+		spans[i] = span{start, end}
+	}
+
+	blocks := make([]diffHunk, len(groups))
+	for i := range groups {
+		blocks[i].Rows = h.Rows[spans[i].start:spans[i].end]
+	}
+
+	// 第一块上方的隐藏上下文：头部只显示向上展开按钮。
+	if above := h.Rows[:spans[0].start]; len(above) > 0 {
+		id := gapID(fileIdx, hunkIdx, 0, "b")
+		blocks[0].Gap = &diffGap{Lines: len(above), UpGap: id}
+		blocks[0].BeforeChunks = chunkRowsFromEnd(above, id)
+	}
+
+	// 相邻两块之间的隐藏上下文：间隙较窄时在下一块头部合并为一颗上下按钮，
+	// 一次性展开全部；间隙较大时保留上下两颗按钮，分别从两端分段展开。
+	for i := 1; i < len(groups); i++ {
+		gap := h.Rows[spans[i-1].end:spans[i].start]
+		if len(gap) == 0 {
+			continue
+		}
+		if len(gap) <= diffExpandStep {
+			id := gapID(fileIdx, hunkIdx, i-1, "a")
+			blocks[i-1].AfterChunks = chunkRows(gap, id)
+			blocks[i].Gap = &diffGap{Merged: true, Lines: len(gap), UpGap: id}
+			continue
+		}
+		cut := len(gap) / 2
+		downID := gapID(fileIdx, hunkIdx, i-1, "a")
+		blocks[i-1].AfterChunks = chunkRows(gap[:cut], downID)
+		upID := gapID(fileIdx, hunkIdx, i, "b")
+		blocks[i].Gap = &diffGap{
+			Lines:   len(gap),
+			UpGap:   upID,
+			DownGap: downID,
+			HasDown: true,
+		}
+		blocks[i].BeforeChunks = chunkRowsFromEnd(gap[cut:], upID)
+	}
+
+	// 本块之后没有下一块可承载按钮（文件末尾或跨原始 hunk）时，在块底部放向下展开按钮。
+	last := len(groups) - 1
+	if below := h.Rows[spans[last].end:]; len(below) > 0 {
+		id := gapID(fileIdx, hunkIdx, last, "t")
+		blocks[last].AfterChunks = chunkRows(below, id)
+		blocks[last].BottomGap = id
+	}
+
+	for i := range blocks {
+		// 只有第一块与原始 hunk 起点一致时，原始 hunk 头的函数上下文才有效；
+		// 拆分出的其他块起点不同，保留原后缀会指向错误的行。
+		blockSuffix := ""
+		if i == 0 {
+			if rawStart, _ := hunkStarts(h.Header); firstOldLine(blocks[i].Rows) == rawStart {
+				blockSuffix = suffix
+			}
+		}
+		blocks[i].Header = diffHunkHeader(blocks[i].Rows, blockSuffix)
+	}
+	return blocks
+}
+
+// firstOldLine 返回块内第一条旧文件行号，用于判断是否与原始 hunk 起点一致。
+func firstOldLine(rows []diffRow) int {
+	for _, row := range rows {
+		if row.Left.Kind == "ctx" || row.Left.Kind == "del" {
+			return row.Left.LineNo
+		}
+	}
+	return 0
+}
+
+// gapID 为每组隐藏上下文生成唯一的标识，供前端按 gap 分批展开。
+func gapID(fileIdx, hunkIdx, groupIdx int, dir string) string {
+	return "f" + strconv.Itoa(fileIdx) + "h" + strconv.Itoa(hunkIdx) +
+		"g" + strconv.Itoa(groupIdx) + dir
+}
+
+// diffHunkHeader 按小块的可见行重新生成 "@@ -旧范围 +新范围 @@"，
+// 行范围只统计 -U3 等价的三行上下文，与 GitHub 展示的 hunk 头一致。
+func diffHunkHeader(rows []diffRow, suffix string) string {
+	oldStart, newStart := 0, 0
+	oldCount, newCount := 0, 0
+	minOld, minNew := 0, 0
+	for _, row := range rows {
+		if row.Meta != "" {
+			continue
+		}
+		if row.Left.Kind == "ctx" || row.Left.Kind == "del" {
+			if row.Left.LineNo > 0 && (minOld == 0 || row.Left.LineNo < minOld) {
+				minOld = row.Left.LineNo
+			}
+			if oldCount == 0 {
+				oldStart = row.Left.LineNo
+			}
+			oldCount++
+		}
+		if row.Right.Kind == "ctx" || row.Right.Kind == "add" {
+			if row.Right.LineNo > 0 && (minNew == 0 || row.Right.LineNo < minNew) {
+				minNew = row.Right.LineNo
+			}
+			if newCount == 0 {
+				newStart = row.Right.LineNo
+			}
+			newCount++
+		}
+	}
+	// 全是新增或全是删除时，git 用变更位置的前一行作为另一侧的起点（0 表示文件开头）。
+	if oldCount == 0 && minNew > 0 {
+		oldStart = minNew - 1
+	}
+	if newCount == 0 && minOld > 0 {
+		newStart = minOld - 1
+	}
+	return "@@ -" + hunkRange(oldStart, oldCount) + " +" + hunkRange(newStart, newCount) + " @@" + suffix
+}
+
+// hunkRange 按 git 的格式输出行范围：单行时省略 ",1"。
+func hunkRange(start, count int) string {
+	if count == 1 {
+		return strconv.Itoa(start)
+	}
+	return strconv.Itoa(start) + "," + strconv.Itoa(count)
+}
+
+// hunkSuffix 取出 hunk 头末尾的函数上下文（如 "@@ ... @@ func name" 中的 " func name"）。
+func hunkSuffix(header string) string {
+	if i := strings.Index(header, " @@"); i >= 0 {
+		return header[i+3:]
+	}
+	return ""
+}
+
+// chunkRows 把上下文按 diffExpandStep 行切分，每段对应一次「展开」点击。
+func chunkRows(rows []diffRow, gap string) []diffChunk {
+	chunks := make([]diffChunk, 0, (len(rows)+diffExpandStep-1)/diffExpandStep)
+	for i := 0; i < len(rows); i += diffExpandStep {
+		end := i + diffExpandStep
+		if end > len(rows) {
+			end = len(rows)
+		}
+		chunks = append(chunks, diffChunk{Rows: rows[i:end], Gap: gap})
+	}
+	return chunks
+}
+
+// chunkRowsFromEnd 从靠近 hunk 的一端开始分段，保证「向上展开」首次就显示完整一段。
+func chunkRowsFromEnd(rows []diffRow, gap string) []diffChunk {
+	chunks := make([]diffChunk, 0, (len(rows)+diffExpandStep-1)/diffExpandStep)
+	for end := len(rows); end > 0; end -= diffExpandStep {
+		start := end - diffExpandStep
+		if start < 0 {
+			start = 0
+		}
+		chunks = append(chunks, diffChunk{Rows: rows[start:end], Gap: gap})
+	}
+	for i, j := 0, len(chunks)-1; i < j; i, j = i+1, j-1 {
+		chunks[i], chunks[j] = chunks[j], chunks[i]
+	}
+	return chunks
+}
+
+// gitHeaderPaths 从 "diff --git a/x b/y" 中拆出新旧路径。
+func gitHeaderPaths(line string) (string, string) {
+	rest := strings.TrimPrefix(line, "diff --git ")
+	if i := strings.Index(rest, " b/"); i >= 0 {
+		return stripDiffPath(rest[:i]), stripDiffPath(rest[i+1:])
+	}
+	return "", ""
+}
+
+// stripDiffPath 去掉 diff 路径的 a/、b/ 前缀；/dev/null 表示该侧文件不存在。
+func stripDiffPath(p string) string {
+	p = strings.TrimSpace(p)
+	if p == "/dev/null" {
+		return ""
+	}
+	return strings.TrimPrefix(strings.TrimPrefix(p, "a/"), "b/")
+}
+
+// hunkStarts 解析 hunk 头中的旧、新起始行号。
+func hunkStarts(line string) (int, int) {
+	m := hunkHeaderRe.FindStringSubmatch(line)
+	if m == nil {
+		return 0, 0
+	}
+	oldNo, _ := strconv.Atoi(m[1])
+	newNo, _ := strconv.Atoi(m[2])
+	return oldNo, newNo
+}
+
+// diffFilePath 决定文件标题的展示路径：重命名展示 "旧 → 新"，其余取存在的一侧。
+func diffFilePath(f *diffFile) string {
+	switch f.Status {
+	case "added":
+		return f.NewPath
+	case "deleted":
+		return f.OldPath
+	case "renamed":
+		if f.OldPath != "" && f.NewPath != "" && f.OldPath != f.NewPath {
+			return f.OldPath + " → " + f.NewPath
+		}
+	}
+	if f.NewPath != "" {
+		return f.NewPath
+	}
+	return f.OldPath
 }
 
 // renderMarkdown 把 Markdown 渲染为 HTML，并用 bluemonday 清洗后再输出，避免 XSS。
