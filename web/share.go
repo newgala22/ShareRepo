@@ -34,13 +34,14 @@ type shareGateData struct {
 }
 
 type shareRow struct {
-	ID        string
-	RepoName  string
-	Link      string
-	Status    string
-	Expires   string
-	Views     int64
-	CanRevoke bool
+	ID         string
+	RepoName   string
+	Link       string
+	Status     string
+	Expires    string
+	Views      int64
+	CanRevoke  bool
+	CanRestore bool
 }
 
 // repoBase 返回仓库页面的路径，形如 /owner/repo，与 GitHub 的仓库地址一致。
@@ -226,6 +227,28 @@ func (s *Server) revokeShare(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// 控制台的撤销请求改为局部更新，不再重定向整页刷新。
+	if r.Header.Get("X-Requested-With") == "fetch" {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	http.Redirect(w, r, "/dashboard", http.StatusSeeOther)
+}
+
+// restoreShare 恢复已撤销的分享链接，使其重新可按原密码和有效期访问。
+func (s *Server) restoreShare(w http.ResponseWriter, r *http.Request) {
+	cu := s.requireUser(w, r)
+	if cu == nil {
+		return
+	}
+	if !s.checkCSRF(r) {
+		http.Error(w, "invalid csrf token", http.StatusForbidden)
+		return
+	}
+	if _, err := s.st.RestoreShare(r.Context(), cu.User.ID, r.PathValue("id")); err != nil {
+		slog.Error("restore share", "err", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
 	if r.Header.Get("X-Requested-With") == "fetch" {
 		w.WriteHeader(http.StatusNoContent)
 		return
@@ -457,13 +480,14 @@ func (s *Server) shareRows(shares []store.Share) []shareRow {
 			expires = sh.ExpiresAt.Format("2006-01-02")
 		}
 		row := shareRow{
-			ID:        sh.ID,
-			RepoName:  sh.RepoName,
-			Link:      s.shareLink(sh.OwnerName, sh.RepoName),
-			Status:    status,
-			Expires:   expires,
-			Views:     sh.VisitCount,
-			CanRevoke: status == "有效",
+			ID:         sh.ID,
+			RepoName:   sh.RepoName,
+			Link:       s.shareLink(sh.OwnerName, sh.RepoName),
+			Status:     status,
+			Expires:    expires,
+			Views:      sh.VisitCount,
+			CanRevoke:  status == "有效",
+			CanRestore: status == "已撤销",
 		}
 		if sh.PasswordEnc.Valid {
 			password, err := auth.DecryptSecret(s.cfg.Secret, sh.PasswordEnc.String)

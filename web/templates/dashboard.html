@@ -82,7 +82,7 @@
 </dialog>
 {{end}}
 
-<section class="panel">
+<section class="panel" id="shares">
   <h2>分享链接</h2>
   {{if .Shares}}
   <div class="share-list">
@@ -91,15 +91,21 @@
       <div class="share-row__main">
         <code>{{.Link}}</code>
         <div class="muted small">
-          {{.RepoName}} · <span data-share-status>{{.Status}}</span> · 到期 {{.Expires}} · {{.Views}} 次访问
+          {{.RepoName}} · {{.Status}} · 到期 {{.Expires}} · {{.Views}} 次访问
         </div>
       </div>
       <div class="share-row__actions">
         <button class="btn btn--ghost btn--sm" type="button" data-copy="{{.Link}}">复制</button>
         {{if .CanRevoke}}
-        <form method="post" action="/dashboard/shares/{{.ID}}/revoke" data-share-revoke>
+        <form method="post" action="/dashboard/shares/{{.ID}}/revoke" data-share-action>
           <input type="hidden" name="csrf" value="{{$.CSRF}}">
           <button class="btn btn--ghost btn--sm" type="submit">撤销</button>
+        </form>
+        {{end}}
+        {{if .CanRestore}}
+        <form method="post" action="/dashboard/shares/{{.ID}}/restore" data-share-action>
+          <input type="hidden" name="csrf" value="{{$.CSRF}}">
+          <button class="btn btn--ghost btn--sm" type="submit">恢复访问</button>
         </form>
         {{end}}
       </div>

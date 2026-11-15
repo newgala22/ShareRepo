@@ -189,6 +189,19 @@ func (s *Store) RevokeShare(ctx context.Context, ownerID int64, id string) (bool
 	return n > 0, err
 }
 
+// RestoreShare 恢复已撤销的分享，并在 SQL 中校验该分享属于指定用户，避免越权恢复。
+func (s *Store) RestoreShare(ctx context.Context, ownerID int64, id string) (bool, error) {
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE shares SET revoked_at = NULL
+		 WHERE id = ? AND repo_id IN (SELECT id FROM repos WHERE owner_id = ?)`,
+		id, ownerID)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
 func scanShare(sc interface{ Scan(...any) error }) (*Share, error) {
 	var sh Share
 	var password, encrypted sql.NullString

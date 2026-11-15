@@ -31,23 +31,25 @@
     autoUnlock(gate);
   }
 
-  var copyButtons = document.querySelectorAll("[data-copy]");
-  for (var i = 0; i < copyButtons.length; i++) {
-    copyButtons[i].addEventListener("click", function () {
-      copyText(this);
-    });
-  }
+  // 复制按钮用事件委托，分享面板整块替换后依然生效。
+  document.addEventListener("click", function (ev) {
+    var btn = ev.target.closest ? ev.target.closest("[data-copy]") : null;
+    if (btn) {
+      copyText(btn);
+    }
+  });
 
-  // 撤销分享改为页面内更新：提交成功后原地标记为已撤销，避免整页重载。
-  var revokeForms = document.querySelectorAll("form[data-share-revoke]");
-  for (var m = 0; m < revokeForms.length; m++) {
-    revokeForms[m].addEventListener("submit", function (ev) {
-      ev.preventDefault();
-      revokeShare(this);
-    });
-  }
+  // 撤销/恢复分享改为页面内更新：成功后只替换分享列表，避免整页重载。
+  document.addEventListener("submit", function (ev) {
+    var form = ev.target.closest ? ev.target.closest("form[data-share-action]") : null;
+    if (!form) {
+      return;
+    }
+    ev.preventDefault();
+    shareAction(form);
+  });
 
-  function revokeShare(form) {
+  function shareAction(form) {
     var btn = form.querySelector('button[type="submit"]');
     if (btn) {
       btn.disabled = true;
@@ -63,14 +65,12 @@
     })
       .then(function (res) {
         if (!res.ok) {
-          throw new Error("revoke failed");
+          throw new Error("share action failed");
         }
-        var row = form.closest(".share-row");
-        form.remove();
-        var status = row ? row.querySelector("[data-share-status]") : null;
-        if (status) {
-          status.textContent = "已撤销";
-        }
+        refreshShares().catch(function () {
+          // 操作已生效但刷新失败时，退回整页加载。
+          location.reload();
+        });
       })
       .catch(function () {
         // 出错时回退到普通提交，由服务端给出错误提示。
@@ -78,6 +78,26 @@
           btn.disabled = false;
         }
         form.submit();
+      });
+  }
+
+  // 重新拉取控制台并原地替换分享面板，状态与按钮由服务端渲染，避免前端推断。
+  function refreshShares() {
+    return fetch(location.pathname + location.search, { credentials: "same-origin" })
+      .then(function (res) {
+        if (!res.ok) {
+          throw new Error("load shares failed");
+        }
+        return res.text();
+      })
+      .then(function (html) {
+        var doc = new DOMParser().parseFromString(html, "text/html");
+        var next = doc.getElementById("shares");
+        var current = document.getElementById("shares");
+        if (!next || !current) {
+          throw new Error("missing shares panel");
+        }
+        current.replaceWith(next);
       });
   }
 
