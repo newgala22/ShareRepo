@@ -74,31 +74,6 @@ func (s *Store) CreateShare(ctx context.Context, id string, repoID int64, passwo
 	}, nil
 }
 
-// UpdateShare 复用仓库已有的分享记录：换成本次的密码与有效期，并清除撤销状态与访问计数。
-// 分享地址由仓库名决定，因此同一个仓库始终只有一条对外的分享链接。
-func (s *Store) UpdateShare(ctx context.Context, id string, passwordHash, passwordEnc string, expiresAt *time.Time) error {
-	var password sql.NullString
-	if passwordHash != "" {
-		password = sql.NullString{String: passwordHash, Valid: true}
-	}
-	var encrypted sql.NullString
-	if passwordEnc != "" {
-		encrypted = sql.NullString{String: passwordEnc, Valid: true}
-	}
-	var expires sql.NullInt64
-	if expiresAt != nil {
-		expires = sql.NullInt64{Int64: expiresAt.Unix(), Valid: true}
-	}
-	_, err := s.db.ExecContext(ctx,
-		`UPDATE shares
-		 SET password_hash = ?, password_enc = ?, expires_at = ?, revoked_at = NULL,
-		     view_count = 0, last_view_at = NULL, created_at = ?
-		 WHERE id = ?`,
-		password, encrypted, expires, time.Now().Unix(), id,
-	)
-	return err
-}
-
 // ShareByID 按分享 ID 查询分享，并带出所属仓库名称、所有者与默认分支。
 func (s *Store) ShareByID(ctx context.Context, id string) (*Share, error) {
 	row := s.db.QueryRowContext(ctx, shareSelect+` WHERE s.id = ?`, id)
@@ -109,25 +84,32 @@ func (s *Store) ShareByID(ctx context.Context, id string) (*Share, error) {
 	return share, err
 }
 
-// ShareByRepo 返回仓库最近的一条分享记录（无论是否撤销或过期），用于判断新建还是复用。
-func (s *Store) ShareByRepo(ctx context.Context, repoID int64) (*Share, error) {
-	row := s.db.QueryRowContext(ctx,
-		shareSelect+` WHERE s.repo_id = ? ORDER BY s.created_at DESC, s.rowid DESC LIMIT 1`, repoID)
-	share, err := scanShare(row)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrNotFound
+// ListSharesByRepo 返回仓库的全部分享记录（含已撤销与已过期），按创建时间倒序。
+// 同一个仓库可以有多条分享链接，分别对应不同的访问密码。
+func (s *Store) ListSharesByRepo(ctx context.Context, repoID int64) ([]Share, error) {
+	rows, err := s.db.QueryContext(ctx,
+		shareSelect+` WHERE s.repo_id = ? ORDER BY s.created_at DESC, s.rowid DESC`, repoID)
+	if err != nil {
+		return nil, err
 	}
-	return share, err
+	defer rows.Close()
+
+	var shares []Share
+	for rows.Next() {
+		share, err := scanShare(rows)
+		if err != nil {
+			return nil, err
+		}
+		shares = append(shares, *share)
+	}
+	return shares, rows.Err()
 }
 
-// ListSharesByOwner 列出某个用户名下每个仓库最近的一条分享，按创建时间倒序。
-// 分享地址由仓库名决定，历史记录不应重复展示同一个链接。
+// ListSharesByOwner 列出某个用户名下的全部分享，按创建时间倒序。
+// 同一个仓库的多条分享链接都会展示，方便区分不同的访问密码。
 func (s *Store) ListSharesByOwner(ctx context.Context, ownerID int64) ([]Share, error) {
 	rows, err := s.db.QueryContext(ctx,
-		shareSelect+` WHERE r.owner_id = ? AND s.id = (
-		 SELECT s2.id FROM shares s2 WHERE s2.repo_id = s.repo_id
-		 ORDER BY s2.created_at DESC, s2.rowid DESC LIMIT 1
-		 ) ORDER BY s.created_at DESC`, ownerID)
+		shareSelect+` WHERE r.owner_id = ? ORDER BY s.created_at DESC, s.rowid DESC`, ownerID)
 	if err != nil {
 		return nil, err
 	}

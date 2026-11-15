@@ -4,10 +4,12 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
 
+	"sharerepo/internal/auth"
 	"sharerepo/internal/config"
 )
 
@@ -127,6 +129,72 @@ func TestShareVisitTracking(t *testing.T) {
 		t.Fatalf("list visits: %v", err)
 	} else if visits[0].DurationMS != 5000 {
 		t.Fatalf("forged ping changed duration to %d", visits[0].DurationMS)
+	}
+}
+
+func TestVisitsTrackPerShareLink(t *testing.T) {
+	f := newShareFixture(t, "")
+	ctx := context.Background()
+
+	hash, err := auth.HashPassword("pass2")
+	if err != nil {
+		t.Fatalf("hash password: %v", err)
+	}
+	encrypted, err := auth.EncryptSecret("test-secret", "pass2")
+	if err != nil {
+		t.Fatalf("encrypt password: %v", err)
+	}
+	second, err := f.st.CreateShare(ctx, "second-share", f.repo.ID, hash, encrypted, nil)
+	if err != nil {
+		t.Fatalf("create second share: %v", err)
+	}
+
+	// 同一访客先打开无密码链接，再解锁并打开带密码链接，两条分享各产生一条访客记录。
+	rec := doRequest(t, f.handler, http.MethodGet, "/gala/demo/tree/main", nil)
+	firstVisit := visitCookieFrom(rec)
+	if firstVisit == nil {
+		t.Fatal("first visit cookie missing")
+	}
+
+	rec = doRequest(t, f.handler, http.MethodPost, "/gala/demo/unlock",
+		url.Values{"password": {"pass2"}})
+	var unlock *http.Cookie
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == shareCookieName {
+			unlock = c
+		}
+	}
+	if unlock == nil {
+		t.Fatal("unlock cookie missing")
+	}
+	doRequest(t, f.handler, http.MethodGet, "/gala/demo/tree/main", nil, firstVisit, unlock)
+
+	visits, err := f.st.ListVisitsByOwner(ctx, f.user.ID, 10, false)
+	if err != nil {
+		t.Fatalf("list visits: %v", err)
+	}
+	if len(visits) != 2 {
+		t.Fatalf("visit count = %d, want 2", len(visits))
+	}
+	seen := map[string]bool{}
+	for _, v := range visits {
+		seen[v.ShareID] = true
+	}
+	if !seen[f.share.ID] || !seen[second.ID] {
+		t.Fatalf("visit share ids = %v, want %q and %q", seen, f.share.ID, second.ID)
+	}
+
+	// 访客记录按分享链接展示，而不是只显示仓库名。
+	rec = doRequest(t, f.handler, http.MethodGet, "/dashboard", nil, f.session)
+	body := rec.Body.String()
+	idx := strings.Index(body, `id="visits"`)
+	if idx < 0 {
+		t.Fatal("visits panel missing")
+	}
+	panel := body[idx:]
+	if !strings.Contains(panel, "http://example.test/gala/demo") ||
+		!strings.Contains(panel, "http://example.test/gala/demo#p=pass2") {
+		t.Fatalf("visits panel lacks per-share links: %s", panel)
 	}
 }
 

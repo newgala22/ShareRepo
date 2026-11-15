@@ -12,10 +12,12 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
 
+	"sharerepo/internal/auth"
 	"sharerepo/internal/geoip"
 	"sharerepo/internal/store"
 )
@@ -101,13 +103,13 @@ func signVisitCookie(secret, visitID, shareID string, exp int64) string {
 
 // visitPing 接收前端上报的当前页面活跃时长，并累积到对应访客记录。
 func (s *Server) visitPing(w http.ResponseWriter, r *http.Request) {
-	repo, share, err := s.repoContext(r.Context(), r)
-	if repo == nil || share == nil || err != nil {
+	repo, shares, err := s.repoContext(r.Context(), r)
+	if repo == nil || err != nil || len(shares) == 0 {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	visitID, shareID, ok := s.visitCookieValue(r)
-	if !ok || shareID != share.ID {
+	if !ok || !hasShare(shares, shareID) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
@@ -163,12 +165,14 @@ func (s *Server) clientIP(r *http.Request) string {
 }
 
 // visitRow 是控制台访客列表中的一行，时间与时长已格式化为可读文本。
+// ShareLink 是访客实际打开的分享链接，同一仓库的多条分享据此区分。
 type visitRow struct {
 	When      string
 	Duration  string
 	IP        string
 	Province  string
 	RepoName  string
+	ShareLink string
 	PageViews int64
 	UserAgent string
 }
@@ -182,11 +186,26 @@ func (s *Server) visitRows(visits []store.Visit) []visitRow {
 			IP:        v.IP,
 			Province:  v.Province,
 			RepoName:  v.RepoName,
+			ShareLink: s.visitShareLink(v),
 			PageViews: v.PageViews,
 			UserAgent: truncateText(v.UserAgent, 100),
 		})
 	}
 	return rows
+}
+
+// visitShareLink 拼出访客对应的分享链接：带密码的分享会附加 #p= 片段。
+func (s *Server) visitShareLink(v store.Visit) string {
+	link := s.shareLink(v.OwnerName, v.RepoName)
+	if v.PasswordEnc.Valid {
+		password, err := auth.DecryptSecret(s.cfg.Secret, v.PasswordEnc.String)
+		if err != nil {
+			slog.Warn("decrypt visit share password", "share", v.ShareID, "err", err)
+		} else if password != "" {
+			link += "#p=" + url.PathEscape(password)
+		}
+	}
+	return link
 }
 
 // formatVisitDuration 把毫秒时长转换为「N 秒 / N 分 N 秒 / N 小时 N 分」。

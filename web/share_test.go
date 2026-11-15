@@ -20,6 +20,7 @@ type shareFixture struct {
 	st      *store.Store
 	user    *store.User
 	repo    *store.Repo
+	share   *store.Share
 	session *http.Cookie
 	csrf    string
 }
@@ -64,7 +65,8 @@ func newShareFixture(t *testing.T, password string) *shareFixture {
 			t.Fatalf("encrypt password: %v", err)
 		}
 	}
-	if _, err := st.CreateShare(ctx, "legacy-id", repo.ID, hash, encrypted, nil); err != nil {
+	share, err := st.CreateShare(ctx, "legacy-id", repo.ID, hash, encrypted, nil)
+	if err != nil {
 		t.Fatalf("create share: %v", err)
 	}
 
@@ -75,6 +77,7 @@ func newShareFixture(t *testing.T, password string) *shareFixture {
 		st:      st,
 		user:    user,
 		repo:    repo,
+		share:   share,
 		session: session,
 		csrf:    csrf,
 	}
@@ -177,11 +180,7 @@ func TestShareGoneForUnknownOrRevokedRepo(t *testing.T) {
 		t.Fatalf("unknown repo status = %d, want 404", rec.Code)
 	}
 
-	share, err := f.st.ShareByRepo(context.Background(), f.repo.ID)
-	if err != nil {
-		t.Fatalf("share by repo: %v", err)
-	}
-	if _, err := f.st.RevokeShare(context.Background(), f.user.ID, share.ID); err != nil {
+	if _, err := f.st.RevokeShare(context.Background(), f.user.ID, f.share.ID); err != nil {
 		t.Fatalf("revoke share: %v", err)
 	}
 
@@ -236,7 +235,7 @@ func TestOwnerAndStrangerAccess(t *testing.T) {
 	}
 }
 
-func TestCreateShareKeepsRepoLink(t *testing.T) {
+func TestCreateShareAddsAnotherLink(t *testing.T) {
 	f := newShareFixture(t, "secret1")
 
 	rec := doRequest(t, f.handler, http.MethodPost, "/dashboard/shares", url.Values{
@@ -248,28 +247,60 @@ func TestCreateShareKeepsRepoLink(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
 	}
-	if body := rec.Body.String(); !strings.Contains(body, "http://example.test/gala/demo") {
-		t.Fatalf("dashboard lacks the repo share link: %s", body)
+	body := rec.Body.String()
+	if !strings.Contains(body, "http://example.test/gala/demo#p=secret1") ||
+		!strings.Contains(body, "http://example.test/gala/demo#p=newpass") {
+		t.Fatalf("dashboard should list both share links: %s", body)
 	}
 
 	shares, err := f.st.ListSharesByOwner(context.Background(), f.user.ID)
 	if err != nil {
 		t.Fatalf("list shares: %v", err)
 	}
-	if len(shares) != 1 {
-		t.Fatalf("share count = %d, want 1", len(shares))
+	if len(shares) != 2 {
+		t.Fatalf("share count = %d, want 2", len(shares))
 	}
-	if shares[0].ID != "legacy-id" {
-		t.Fatalf("share id = %q, want the existing record", shares[0].ID)
+	newID := ""
+	for i := range shares {
+		if shares[i].ID != f.share.ID {
+			newID = shares[i].ID
+		}
 	}
-	if shares[0].ViewCount != 0 || shares[0].RevokedAt != nil {
-		t.Fatalf("share state = %#v", shares[0])
+	if newID == "" {
+		t.Fatal("new share record missing")
 	}
 
-	// 新密码立即生效，说明更新的是同一条记录而不是另建一条。
-	rec = doRequest(t, f.handler, http.MethodPost, "/gala/demo/unlock",
-		url.Values{"password": {"newpass"}})
-	if rec.Code != http.StatusSeeOther {
-		t.Fatalf("unlock with new password status = %d, want 303", rec.Code)
+	// 两个密码各自解锁对应的分享记录，原有分享不受影响。
+	if got := unlockShareID(t, f.handler, "secret1"); got != f.share.ID {
+		t.Fatalf("old password unlocked share %q, want %q", got, f.share.ID)
 	}
+	if got := unlockShareID(t, f.handler, "newpass"); got != newID {
+		t.Fatalf("new password unlocked share %q, want %q", got, newID)
+	}
+
+	if rec := doRequest(t, f.handler, http.MethodPost, "/gala/demo/unlock",
+		url.Values{"password": {"wrong"}}); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("wrong password status = %d, want 401", rec.Code)
+	}
+}
+
+// unlockShareID 用指定密码解锁仓库，并返回解锁 Cookie 中记录的分享 ID。
+func unlockShareID(t *testing.T, handler http.Handler, password string) string {
+	t.Helper()
+	rec := doRequest(t, handler, http.MethodPost, "/gala/demo/unlock",
+		url.Values{"password": {password}})
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("unlock with %q status = %d, want 303", password, rec.Code)
+	}
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == shareCookieName {
+			parts := strings.Split(c.Value, "|")
+			if len(parts) != 3 {
+				t.Fatalf("share cookie = %q", c.Value)
+			}
+			return parts[0]
+		}
+	}
+	t.Fatal("unlock cookie missing")
+	return ""
 }

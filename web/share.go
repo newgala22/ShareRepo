@@ -59,11 +59,12 @@ func (s *Server) legacyShare(w http.ResponseWriter, r *http.Request) {
 }
 
 // repoUnlock 校验分享密码，成功后写入解锁 Cookie；fetch 请求返回 JSON，普通表单提交则重定向。
+// 同一个仓库可能有多条分享，密码与哪一条匹配就解锁哪一条。
 func (s *Server) repoUnlock(w http.ResponseWriter, r *http.Request) {
 	wantsJSON := r.Header.Get("X-Requested-With") == "fetch"
 
-	repo, share, err := s.repoContext(r.Context(), r)
-	if repo == nil || share == nil || err != nil {
+	repo, shares, err := s.repoContext(r.Context(), r)
+	if repo == nil || err != nil || len(shares) == 0 {
 		if wantsJSON {
 			writeUnlockJSON(w, http.StatusNotFound, "分享不存在或已失效")
 		} else {
@@ -72,16 +73,6 @@ func (s *Server) repoUnlock(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	base := repoBase(repo.OwnerUsername, repo.Name)
-	treeURL := base + "/tree/" + url.PathEscape(share.DefaultBranch)
-
-	if !share.PasswordHash.Valid {
-		if wantsJSON {
-			writeUnlockJSON(w, http.StatusOK, "")
-		} else {
-			http.Redirect(w, r, treeURL, http.StatusSeeOther)
-		}
-		return
-	}
 
 	if err := r.ParseForm(); err != nil {
 		writeUnlockJSON(w, http.StatusBadRequest, "请求格式不正确")
@@ -89,7 +80,8 @@ func (s *Server) repoUnlock(w http.ResponseWriter, r *http.Request) {
 	}
 	password := r.PostFormValue("password")
 
-	if !auth.VerifyPassword(share.PasswordHash.String, password) {
+	share := matchShare(shares, password)
+	if share == nil {
 		if wantsJSON {
 			writeUnlockJSON(w, http.StatusUnauthorized, "密码不正确")
 			return
@@ -97,13 +89,14 @@ func (s *Server) repoUnlock(w http.ResponseWriter, r *http.Request) {
 		d := shareGateData{
 			pageData: s.pageWithError(r, "受保护的分享", "密码不正确"),
 			ShareURL: base,
-			TreeURL:  treeURL,
+			TreeURL:  base + "/tree/" + url.PathEscape(shares[0].DefaultBranch),
 		}
 		s.rn.render(w, http.StatusUnauthorized, "gate", d)
 		return
 	}
 
 	s.setShareCookie(w, repo, share)
+	treeURL := base + "/tree/" + url.PathEscape(share.DefaultBranch)
 	if wantsJSON {
 		writeUnlockJSON(w, http.StatusOK, "")
 		return
@@ -112,7 +105,7 @@ func (s *Server) repoUnlock(w http.ResponseWriter, r *http.Request) {
 }
 
 // createShare 为当前用户的仓库创建分享，可选密码与有效期；密码既存 argon2 哈希用于校验，也存可解密副本用于展示。
-// 同一个仓库只保留一条分享记录，再次创建相当于更新密码与有效期，链接保持不变。
+// 每次创建都会新增一条分享记录，同一个仓库可以有多条链接，靠访问密码区分。
 func (s *Server) createShare(w http.ResponseWriter, r *http.Request) {
 	cu := s.requireUser(w, r)
 	if cu == nil {
@@ -172,7 +165,7 @@ func (s *Server) createShare(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if err := s.saveShare(r.Context(), repo.ID, hash, encrypted, expiresAt); err != nil {
+	if _, err := s.insertShare(r.Context(), repo.ID, hash, encrypted, expiresAt); err != nil {
 		slog.Error("create share", "err", err)
 		s.renderDashboard(w, r, cu, http.StatusInternalServerError, "创建分享失败", "")
 		return
@@ -183,19 +176,6 @@ func (s *Server) createShare(w http.ResponseWriter, r *http.Request) {
 		full += "#p=" + url.PathEscape(password)
 	}
 	s.renderDashboard(w, r, cu, http.StatusOK, "", full)
-}
-
-// saveShare 写入仓库的分享设置：已有记录时原地更新，避免同一个仓库出现多条链接。
-func (s *Server) saveShare(ctx context.Context, repoID int64, passwordHash, passwordEnc string, expiresAt *time.Time) error {
-	existing, err := s.st.ShareByRepo(ctx, repoID)
-	if err == nil {
-		return s.st.UpdateShare(ctx, existing.ID, passwordHash, passwordEnc, expiresAt)
-	}
-	if !errors.Is(err, store.ErrNotFound) {
-		return err
-	}
-	_, err = s.insertShare(ctx, repoID, passwordHash, passwordEnc, expiresAt)
-	return err
 }
 
 func (s *Server) revokeShare(w http.ResponseWriter, r *http.Request) {
@@ -258,31 +238,92 @@ func (s *Server) setShareCookie(w http.ResponseWriter, repo *store.Repo, share *
 	})
 }
 
-// shareCookieValid 校验解锁 Cookie 的签名与过期时间，防止伪造或篡改。
-func (s *Server) shareCookieValid(r *http.Request, share *store.Share) bool {
+// shareCookieID 校验解锁 Cookie 的签名与过期时间，返回访问者解锁的分享 ID。
+// 同一个仓库可能有多条分享，Cookie 必须记录具体分享，才能区分访问统计与失效状态。
+func (s *Server) shareCookieID(r *http.Request) (string, bool) {
 	cookie, err := r.Cookie(shareCookieName)
 	if err != nil {
-		return false
+		return "", false
 	}
-	dot := strings.LastIndexByte(cookie.Value, '.')
-	if dot < 0 {
-		return false
+	parts := strings.Split(cookie.Value, "|")
+	if len(parts) != 3 {
+		return "", false
 	}
-	exp, err := strconv.ParseInt(cookie.Value[:dot], 10, 64)
+	exp, err := strconv.ParseInt(parts[1], 10, 64)
 	if err != nil || time.Now().Unix() >= exp {
-		return false
+		return "", false
 	}
 	mac := hmac.New(sha256.New, []byte(s.cfg.Secret))
-	mac.Write([]byte(share.ID + "|" + cookie.Value[:dot]))
+	mac.Write([]byte(parts[0] + "|" + parts[1]))
 	expected := hex.EncodeToString(mac.Sum(nil))
-	return subtle.ConstantTimeCompare([]byte(cookie.Value[dot+1:]), []byte(expected)) == 1
+	if subtle.ConstantTimeCompare([]byte(parts[2]), []byte(expected)) != 1 {
+		return "", false
+	}
+	return parts[0], true
 }
 
 // signShareCookie 用服务端密钥对「分享 ID + 过期时间」做 HMAC-SHA256 签名。
 func signShareCookie(secret, shareID string, exp int64) string {
 	mac := hmac.New(sha256.New, []byte(secret))
 	mac.Write([]byte(shareID + "|" + strconv.FormatInt(exp, 10)))
-	return strconv.FormatInt(exp, 10) + "." + hex.EncodeToString(mac.Sum(nil))
+	return shareID + "|" + strconv.FormatInt(exp, 10) + "|" + hex.EncodeToString(mac.Sum(nil))
+}
+
+// resolveShare 根据解锁 Cookie 找到访问者已解锁的分享；Cookie 无效或对应分享已失效时返回 nil。
+func (s *Server) resolveShare(r *http.Request, shares []store.Share) *store.Share {
+	id, ok := s.shareCookieID(r)
+	if !ok {
+		return nil
+	}
+	for i := range shares {
+		if shares[i].ID == id {
+			return &shares[i]
+		}
+	}
+	return nil
+}
+
+// landingShare 返回访问者可以直接使用的分享：优先使用已解锁 Cookie 对应的分享，
+// 其次是无需密码的分享；都没有时返回 nil，由调用方展示密码页。
+func (s *Server) landingShare(r *http.Request, shares []store.Share) *store.Share {
+	if share := s.resolveShare(r, shares); share != nil {
+		return share
+	}
+	return passwordlessShare(shares)
+}
+
+// passwordlessShare 返回最新的无密码分享；多条无密码链接效果相同，取最近创建的一条。
+func passwordlessShare(shares []store.Share) *store.Share {
+	for i := range shares {
+		if !shares[i].PasswordHash.Valid {
+			return &shares[i]
+		}
+	}
+	return nil
+}
+
+// matchShare 在仓库的有效分享中按密码匹配：密码为空时回退到无密码分享。
+func matchShare(shares []store.Share, password string) *store.Share {
+	if password == "" {
+		return passwordlessShare(shares)
+	}
+	for i := range shares {
+		share := &shares[i]
+		if share.PasswordHash.Valid && auth.VerifyPassword(share.PasswordHash.String, password) {
+			return share
+		}
+	}
+	return nil
+}
+
+// hasShare 判断分享 ID 是否在给定列表中，用于校验访客 Cookie 对应的分享是否仍有效。
+func hasShare(shares []store.Share, id string) bool {
+	for i := range shares {
+		if shares[i].ID == id {
+			return true
+		}
+	}
+	return false
 }
 
 // shareActive 判断分享是否仍可访问：未被撤销且未过期。

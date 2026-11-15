@@ -1181,6 +1181,11 @@ pre {
   gap: 8px;
 }
 
+.visit-row__link {
+  margin-top: 2px;
+  word-break: break-all;
+}
+
 .visit-row__meta {
   display: flex;
   flex-wrap: wrap;
