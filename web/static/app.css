@@ -295,6 +295,15 @@ pre {
   display: block;
 }
 
+/* 图标按钮的低对比配色，与列表中的复制图标保持一致。 */
+.btn--muted {
+  color: var(--muted);
+}
+
+.btn--muted:hover {
+  color: var(--fg);
+}
+
 /* 安静按钮：默认无边框、低对比，悬停才浮现，适合列表里重复的图标操作。 */
 .btn--quiet {
   position: relative;
