@@ -1,7 +1,9 @@
 package web
 
 import (
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"fmt"
 	"html/template"
 	"log/slog"
@@ -13,6 +15,22 @@ var templateFS embed.FS
 
 //go:embed static/*
 var staticFS embed.FS
+
+// staticVersion 汇总内嵌静态资源的内容哈希，供模板拼出带版本号的 URL，
+// 这样升级二进制后浏览器会请求新地址而不是继续使用最长 10 分钟的旧缓存。
+func staticVersion() string {
+	h := sha256.New()
+	for _, name := range []string{"app.css", "app.js", "favicon.svg"} {
+		data, err := staticFS.ReadFile("static/" + name)
+		if err != nil {
+			slog.Warn("read static asset", "asset", name, "err", err)
+			continue
+		}
+		h.Write([]byte(name))
+		h.Write(data)
+	}
+	return hex.EncodeToString(h.Sum(nil))[:12]
+}
 
 var pageNames = []string{
 	"index", "login", "register", "dashboard", "tree", "commits", "commit",

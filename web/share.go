@@ -118,18 +118,18 @@ func (s *Server) createShare(w http.ResponseWriter, r *http.Request) {
 
 	repoID, err := strconv.ParseInt(r.PostFormValue("repo_id"), 10, 64)
 	if err != nil {
-		s.renderDashboard(w, r, cu, http.StatusBadRequest, "请选择一个仓库", "")
+		s.renderDashboard(w, r, cu, http.StatusBadRequest, "请选择一个仓库", "", false)
 		return
 	}
 	repo, err := s.st.RepoByID(r.Context(), repoID)
 	if err != nil || repo.OwnerID != cu.User.ID {
-		s.renderDashboard(w, r, cu, http.StatusNotFound, "仓库不存在", "")
+		s.renderDashboard(w, r, cu, http.StatusNotFound, "仓库不存在", "", false)
 		return
 	}
 
 	password := strings.TrimSpace(r.PostFormValue("password"))
 	if password != "" && (len([]rune(password)) < 4 || len([]rune(password)) > 64) {
-		s.renderDashboard(w, r, cu, http.StatusBadRequest, "密码长度需在 4 到 64 个字符之间", "")
+		s.renderDashboard(w, r, cu, http.StatusBadRequest, "密码长度需在 4 到 64 个字符之间", "", false)
 		return
 	}
 
@@ -140,7 +140,7 @@ func (s *Server) createShare(w http.ResponseWriter, r *http.Request) {
 	switch days {
 	case 0, 7, 30, 60, 90:
 	default:
-		s.renderDashboard(w, r, cu, http.StatusBadRequest, "有效期只能选择预设值", "")
+		s.renderDashboard(w, r, cu, http.StatusBadRequest, "有效期只能选择预设值", "", false)
 		return
 	}
 	var expiresAt *time.Time
@@ -154,20 +154,21 @@ func (s *Server) createShare(w http.ResponseWriter, r *http.Request) {
 		hash, err = auth.HashPassword(password)
 		if err != nil {
 			slog.Error("hash share password", "err", err)
-			s.renderDashboard(w, r, cu, http.StatusInternalServerError, "创建分享失败", "")
+			s.renderDashboard(w, r, cu, http.StatusInternalServerError, "创建分享失败", "", false)
 			return
 		}
 		encrypted, err = auth.EncryptSecret(s.cfg.Secret, password)
 		if err != nil {
 			slog.Error("encrypt share password", "err", err)
-			s.renderDashboard(w, r, cu, http.StatusInternalServerError, "创建分享失败", "")
+			s.renderDashboard(w, r, cu, http.StatusInternalServerError, "创建分享失败", "", false)
 			return
 		}
 	}
 
-	if err := s.saveShare(r.Context(), repo.ID, hash, encrypted, password, expiresAt); err != nil {
+	reused, err := s.saveShare(r.Context(), repo.ID, hash, encrypted, password, expiresAt)
+	if err != nil {
 		slog.Error("create share", "err", err)
-		s.renderDashboard(w, r, cu, http.StatusInternalServerError, "创建分享失败", "")
+		s.renderDashboard(w, r, cu, http.StatusInternalServerError, "创建分享失败", "", false)
 		return
 	}
 
@@ -175,15 +176,16 @@ func (s *Server) createShare(w http.ResponseWriter, r *http.Request) {
 	if password != "" {
 		full += "#p=" + url.PathEscape(password)
 	}
-	s.renderDashboard(w, r, cu, http.StatusOK, "", full)
+	s.renderDashboard(w, r, cu, http.StatusOK, "", full, reused)
 }
 
 // saveShare 写入分享设置：同一个仓库中相同密码只保留一条记录，
 // 命中已有链接时更新有效期并恢复有效，避免产生多个相同链接。
-func (s *Server) saveShare(ctx context.Context, repoID int64, passwordHash, passwordEnc, password string, expiresAt *time.Time) error {
+// 返回值 reused 表示复用了已有链接，调用方据此提示「链接已存在」。
+func (s *Server) saveShare(ctx context.Context, repoID int64, passwordHash, passwordEnc, password string, expiresAt *time.Time) (reused bool, err error) {
 	shares, err := s.st.ListSharesByRepo(ctx, repoID)
 	if err != nil {
-		return err
+		return false, err
 	}
 
 	var keep *store.Share
@@ -201,12 +203,12 @@ func (s *Server) saveShare(ctx context.Context, repoID int64, passwordHash, pass
 	}
 	if keep == nil {
 		_, err = s.insertShare(ctx, repoID, passwordHash, passwordEnc, expiresAt)
-		return err
+		return false, err
 	}
 	if err := s.st.UpdateShare(ctx, keep.ID, passwordHash, passwordEnc, expiresAt); err != nil {
-		return err
+		return true, err
 	}
-	return s.st.MergeShares(ctx, keep.ID, drops)
+	return true, s.st.MergeShares(ctx, keep.ID, drops)
 }
 
 func (s *Server) revokeShare(w http.ResponseWriter, r *http.Request) {

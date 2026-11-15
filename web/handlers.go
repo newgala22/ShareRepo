@@ -22,6 +22,8 @@ type pageData struct {
 	Err   string
 	// VisitPing 非空时页面会加载访客停留时长上报脚本。
 	VisitPing string
+	// AssetVersion 是静态资源的版本号，用于避免浏览器沿用旧缓存。
+	AssetVersion string
 }
 
 type dashboardData struct {
@@ -29,6 +31,7 @@ type dashboardData struct {
 	Repos           []store.Repo
 	Shares          []shareRow
 	NewShare        string
+	ShareReused     bool
 	Visits          []visitRow
 	VisitsAsc       bool
 	VisitToggleURL  string
@@ -38,7 +41,7 @@ type dashboardData struct {
 var repoNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
 
 func (s *Server) newPage(r *http.Request, title string) pageData {
-	d := pageData{Title: title}
+	d := pageData{Title: title, AssetVersion: s.assetVersion}
 	if cu := currentUserFrom(r.Context()); cu != nil {
 		d.User = cu.User
 		d.CSRF = cu.Session.CSRF
@@ -187,7 +190,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 	if cu == nil {
 		return
 	}
-	s.renderDashboard(w, r, cu, http.StatusOK, "", "")
+	s.renderDashboard(w, r, cu, http.StatusOK, "", "", false)
 }
 
 // createRepo 先写入仓库记录再初始化裸仓库，初始化失败时回滚数据库记录。
@@ -262,10 +265,10 @@ func (s *Server) pageWithError(r *http.Request, title, msg string) pageData {
 }
 
 func (s *Server) dashboardWithError(w http.ResponseWriter, r *http.Request, cu *currentUser, msg string, status int) {
-	s.renderDashboard(w, r, cu, status, msg, "")
+	s.renderDashboard(w, r, cu, status, msg, "", false)
 }
 
-func (s *Server) renderDashboard(w http.ResponseWriter, r *http.Request, cu *currentUser, status int, errMsg, newShare string) {
+func (s *Server) renderDashboard(w http.ResponseWriter, r *http.Request, cu *currentUser, status int, errMsg, newShare string, shareReused bool) {
 	repos, err := s.st.ListRepos(r.Context(), cu.User.ID)
 	if err != nil {
 		slog.Error("list repos", "err", err)
@@ -280,12 +283,13 @@ func (s *Server) renderDashboard(w http.ResponseWriter, r *http.Request, cu *cur
 		slog.Error("list visits", "err", err)
 	}
 	d := dashboardData{
-		pageData:  s.pageWithError(r, "控制台", errMsg),
-		Repos:     repos,
-		Shares:    s.shareRows(shares),
-		NewShare:  newShare,
-		Visits:    s.visitRows(visits),
-		VisitsAsc: ascending,
+		pageData:    s.pageWithError(r, "控制台", errMsg),
+		Repos:       repos,
+		Shares:      s.shareRows(shares),
+		NewShare:    newShare,
+		ShareReused: shareReused,
+		Visits:      s.visitRows(visits),
+		VisitsAsc:   ascending,
 	}
 	if ascending {
 		d.VisitToggleURL = "/dashboard?visits=desc#visits"

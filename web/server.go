@@ -20,6 +20,8 @@ type Server struct {
 	git    *gitstore.Store
 	rn     *renderer
 	static http.Handler
+	// assetVersion 是内嵌静态资源的内容哈希，作为 URL 版本参数避免浏览器沿用旧缓存。
+	assetVersion string
 }
 
 func New(cfg config.Config, database *sql.DB, git *gitstore.Store) (http.Handler, error) {
@@ -32,12 +34,13 @@ func New(cfg config.Config, database *sql.DB, git *gitstore.Store) (http.Handler
 		return nil, err
 	}
 	s := &Server{
-		cfg:    cfg,
-		db:     database,
-		st:     store.New(database),
-		git:    git,
-		rn:     rn,
-		static: http.FileServerFS(sub),
+		cfg:          cfg,
+		db:           database,
+		st:           store.New(database),
+		git:          git,
+		rn:           rn,
+		static:       http.FileServerFS(sub),
+		assetVersion: staticVersion(),
 	}
 	// 合并旧版本留下的重复分享记录，避免控制台出现多个相同链接。
 	if err := s.mergeDuplicateShares(context.Background()); err != nil {

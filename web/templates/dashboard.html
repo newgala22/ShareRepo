@@ -65,14 +65,21 @@
 </section>
 
 {{if .NewShare}}
-<section class="panel">
-  <h2>分享已创建</h2>
+<dialog class="dialog" id="share-dialog" aria-labelledby="share-dialog-title">
+  <h2 id="share-dialog-title">{{if .ShareReused}}已有分享链接{{else}}分享已创建{{end}}</h2>
+  {{if .ShareReused}}
+  <p class="muted">同一仓库中相同密码（无密码视为相同）只会保留一条链接，已沿用原链接并更新有效期，无需重复创建。</p>
+  {{else}}
   <p class="muted">链接已包含访问密码，直接复制发送即可。</p>
+  {{end}}
   <div class="copy-row">
     <code class="token" id="new-share">{{.NewShare}}</code>
     <button class="btn btn--ghost btn--sm" type="button" data-copy="{{.NewShare}}">复制</button>
   </div>
-</section>
+  <div class="dialog__actions">
+    <button class="btn btn--sm" type="button" data-dialog-close>关闭</button>
+  </div>
+</dialog>
 {{end}}
 
 <section class="panel">

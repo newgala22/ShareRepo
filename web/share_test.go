@@ -304,6 +304,9 @@ func TestCreateShareReusesSamePassword(t *testing.T) {
 		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
 	}
 	body := rec.Body.String()
+	if !strings.Contains(body, "已有分享链接") || !strings.Contains(body, "无需重复创建") {
+		t.Fatalf("reused share notice missing: %s", body)
+	}
 	idx := strings.Index(body, "<h2>分享链接</h2>")
 	if idx < 0 {
 		t.Fatal("share list panel missing")

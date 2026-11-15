@@ -6,8 +6,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <title>{{.Title}} · ShareRepo</title>
-  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/static/app.css">
+  <link rel="icon" href="/static/favicon.svg?v={{.AssetVersion}}" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/app.css?v={{.AssetVersion}}">
 </head>
 <body{{if .VisitPing}} data-visit="{{.VisitPing}}"{{end}}>
   <header class="topbar">
@@ -40,7 +40,7 @@
     <span>ShareRepo · 私有代码分享</span>
   </footer>
 
-  <script src="/static/app.js" defer></script>
+  <script src="/static/app.js?v={{.AssetVersion}}" defer></script>
 </body>
 </html>
 {{end}}

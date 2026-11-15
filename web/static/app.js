@@ -38,6 +38,26 @@
     });
   }
 
+  // 创建分享后的结果用弹窗展示，避免在页面上再占一块面板。
+  var shareDialog = document.getElementById("share-dialog");
+  if (shareDialog) {
+    if (typeof shareDialog.showModal === "function") {
+      shareDialog.showModal();
+    }
+    var closeShareDialog = shareDialog.querySelector("[data-dialog-close]");
+    if (closeShareDialog) {
+      closeShareDialog.addEventListener("click", function () {
+        shareDialog.close();
+      });
+    }
+    // 点击遮罩空白处同样关闭弹窗。
+    shareDialog.addEventListener("click", function (ev) {
+      if (ev.target === shareDialog) {
+        shareDialog.close();
+      }
+    });
+  }
+
   var expandButtons = document.querySelectorAll(".diff-expand-btn");
   for (var j = 0; j < expandButtons.length; j++) {
     expandButtons[j].addEventListener("click", function () {
