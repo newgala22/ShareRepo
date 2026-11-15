@@ -309,19 +309,19 @@
   }
 
   // 访客记录面板的排序与刷新改为页面内替换，避免整页重载时闪一下。
+  // 按钮不带 href，悬停时浏览器不会在左下角显示链接地址预览。
   if (document.getElementById("visits")) {
     document.addEventListener("click", function (ev) {
-      var link = ev.target.closest ? ev.target.closest("a[data-visits-nav]") : null;
-      if (!link) {
+      var btn = ev.target.closest ? ev.target.closest("[data-visits-url]") : null;
+      if (!btn) {
         return;
       }
-      ev.preventDefault();
-      reloadVisits(link);
+      reloadVisits(btn.getAttribute("data-visits-url"));
     });
   }
 
-  function reloadVisits(link) {
-    fetch(link.href, { credentials: "same-origin" })
+  function reloadVisits(url) {
+    fetch(url, { credentials: "same-origin" })
       .then(function (res) {
         if (!res.ok) {
           throw new Error("load visits failed");
@@ -336,12 +336,12 @@
           throw new Error("missing visits panel");
         }
         current.replaceWith(next);
-        history.replaceState(null, "", link.getAttribute("href"));
+        history.replaceState(null, "", url);
         next.scrollIntoView({ block: "start" });
       })
       .catch(function () {
         // 出错时回退到普通跳转。
-        location.href = link.href;
+        location.href = url;
       });
   }
 
