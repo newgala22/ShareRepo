@@ -39,13 +39,49 @@
     }
   });
 
-  // 撤销/恢复分享改为页面内更新：成功后只替换分享列表，避免整页重载。
+  // 撤销/恢复/删除分享改为页面内更新：成功后只替换分享列表，避免整页重载。
+  var pendingShareForm = null;
+  var confirmDialog = document.getElementById("confirm-dialog");
+  if (confirmDialog) {
+    var confirmCancel = confirmDialog.querySelector("[data-dialog-cancel]");
+    var confirmOk = confirmDialog.querySelector("[data-dialog-confirm]");
+    if (confirmCancel) {
+      confirmCancel.addEventListener("click", function () {
+        confirmDialog.close();
+      });
+    }
+    if (confirmOk) {
+      confirmOk.addEventListener("click", function () {
+        var form = pendingShareForm;
+        confirmDialog.close();
+        if (form) {
+          shareAction(form);
+        }
+      });
+    }
+    // Esc 或点击遮罩关闭时放弃本次操作。
+    confirmDialog.addEventListener("close", function () {
+      pendingShareForm = null;
+    });
+    confirmDialog.addEventListener("click", function (ev) {
+      if (ev.target === confirmDialog) {
+        confirmDialog.close();
+      }
+    });
+  }
+
   document.addEventListener("submit", function (ev) {
     var form = ev.target.closest ? ev.target.closest("form[data-share-action]") : null;
     if (!form) {
       return;
     }
     ev.preventDefault();
+    // 删除等不可恢复的操作先弹窗确认。
+    if (form.hasAttribute("data-confirm") && confirmDialog) {
+      pendingShareForm = form;
+      confirmDialog.showModal();
+      return;
+    }
     shareAction(form);
   });
 

@@ -202,6 +202,19 @@ func (s *Store) RestoreShare(ctx context.Context, ownerID int64, id string) (boo
 	return n > 0, err
 }
 
+// DeleteShare 永久删除分享记录，访客记录随外键级联删除；SQL 中校验归属，避免越权删除。
+func (s *Store) DeleteShare(ctx context.Context, ownerID int64, id string) (bool, error) {
+	res, err := s.db.ExecContext(ctx,
+		`DELETE FROM shares
+		 WHERE id = ? AND repo_id IN (SELECT id FROM repos WHERE owner_id = ?)`,
+		id, ownerID)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
 func scanShare(sc interface{ Scan(...any) error }) (*Share, error) {
 	var sh Share
 	var password, encrypted sql.NullString

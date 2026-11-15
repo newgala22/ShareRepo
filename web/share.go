@@ -256,6 +256,28 @@ func (s *Server) restoreShare(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/dashboard", http.StatusSeeOther)
 }
 
+// deleteShare 永久删除分享链接及其访客记录，删除后无法恢复。
+func (s *Server) deleteShare(w http.ResponseWriter, r *http.Request) {
+	cu := s.requireUser(w, r)
+	if cu == nil {
+		return
+	}
+	if !s.checkCSRF(r) {
+		http.Error(w, "invalid csrf token", http.StatusForbidden)
+		return
+	}
+	if _, err := s.st.DeleteShare(r.Context(), cu.User.ID, r.PathValue("id")); err != nil {
+		slog.Error("delete share", "err", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	if r.Header.Get("X-Requested-With") == "fetch" {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	http.Redirect(w, r, "/dashboard", http.StatusSeeOther)
+}
+
 // insertShare 生成随机分享 ID 并写入数据库，ID 冲突（UNIQUE）时重新生成。
 func (s *Server) insertShare(ctx context.Context, repoID int64, passwordHash, passwordEnc string, expiresAt *time.Time) (*store.Share, error) {
 	for i := 0; i < 4; i++ {

@@ -108,6 +108,10 @@
           <button class="btn btn--ghost btn--sm" type="submit">恢复访问</button>
         </form>
         {{end}}
+        <form method="post" action="/dashboard/shares/{{.ID}}/delete" data-share-action data-confirm>
+          <input type="hidden" name="csrf" value="{{$.CSRF}}">
+          <button class="btn btn--ghost btn--sm" type="submit">删除</button>
+        </form>
       </div>
     </div>
     {{end}}
@@ -116,6 +120,17 @@
   <p class="muted">还没有分享链接。</p>
   {{end}}
 </section>
+
+{{if .Shares}}
+<dialog class="dialog" id="confirm-dialog" aria-labelledby="confirm-dialog-title">
+  <h2 id="confirm-dialog-title">删除分享链接</h2>
+  <p class="muted">删除后不可恢复，该链接的访客记录也会一并清除。确定继续吗？</p>
+  <div class="dialog__actions">
+    <button class="btn btn--ghost btn--sm" type="button" data-dialog-cancel>取消</button>
+    <button class="btn btn--sm" type="button" data-dialog-confirm>删除</button>
+  </div>
+</dialog>
+{{end}}
 
 <section class="panel" id="visits">
   <div class="panel-head">
