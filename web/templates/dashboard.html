@@ -154,14 +154,14 @@
     <h2>访客记录</h2>
     <div class="panel-actions">
       <a class="btn btn--ghost btn--icon btn--muted" href="{{.VisitToggleURL}}" data-visits-nav
-         title="{{if .VisitsAsc}}从新到旧顺序{{else}}从旧到新顺序{{end}}"
+         data-tip="{{if .VisitsAsc}}从新到旧顺序{{else}}从旧到新顺序{{end}}"
          aria-label="{{if .VisitsAsc}}从新到旧顺序{{else}}从旧到新顺序{{end}}">
         <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M5 13V3M2.5 5.5 5 3l2.5 2.5"/>
           <path d="M11 3v10M8.5 10.5 11 13l2.5-2.5"/>
         </svg>
       </a>
-      <a class="btn btn--ghost btn--icon btn--muted" href="{{.VisitRefreshURL}}" data-visits-nav title="刷新" aria-label="刷新">
+      <a class="btn btn--ghost btn--icon btn--muted" href="{{.VisitRefreshURL}}" data-visits-nav data-tip="刷新" aria-label="刷新">
         <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M13.5 8a5.5 5.5 0 1 1-1.61-3.89"/>
           <path d="M13.5 2.5v3.2h-3.2"/>

@@ -297,6 +297,7 @@ pre {
 
 /* 图标按钮的低对比配色，与列表中的复制图标保持一致。 */
 .btn--muted {
+  position: relative;
   color: var(--muted);
 }
 
@@ -319,7 +320,8 @@ pre {
 }
 
 /* 图标按钮的悬浮提示，文字来自 data-tip。 */
-.btn--quiet::after {
+.btn--quiet::after,
+.btn--muted::after {
   content: attr(data-tip);
   position: absolute;
   bottom: calc(100% + 6px);
@@ -340,7 +342,9 @@ pre {
 
 .btn--quiet:hover::after,
 .btn--quiet:focus-visible::after,
-.btn--quiet.is-copied::after {
+.btn--quiet.is-copied::after,
+.btn--muted:hover::after,
+.btn--muted:focus-visible::after {
   opacity: 1;
 }
 
