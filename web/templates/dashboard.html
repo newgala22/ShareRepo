@@ -91,13 +91,13 @@
       <div class="share-row__main">
         <code>{{.Link}}</code>
         <div class="muted small">
-          {{.RepoName}} · {{.Status}} · 到期 {{.Expires}} · {{.Views}} 次访问
+          {{.RepoName}} · <span data-share-status>{{.Status}}</span> · 到期 {{.Expires}} · {{.Views}} 次访问
         </div>
       </div>
       <div class="share-row__actions">
         <button class="btn btn--ghost btn--sm" type="button" data-copy="{{.Link}}">复制</button>
         {{if .CanRevoke}}
-        <form method="post" action="/dashboard/shares/{{.ID}}/revoke">
+        <form method="post" action="/dashboard/shares/{{.ID}}/revoke" data-share-revoke>
           <input type="hidden" name="csrf" value="{{$.CSRF}}">
           <button class="btn btn--ghost btn--sm" type="submit">撤销</button>
         </form>

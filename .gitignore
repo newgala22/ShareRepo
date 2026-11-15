@@ -1,5 +1,6 @@
 /bin/
 /sharerepo.db
+/sharerepo.db.bak-*
 /sharerepo.db-shm
 /sharerepo.db-wal
 /repos/

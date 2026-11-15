@@ -38,6 +38,49 @@
     });
   }
 
+  // 撤销分享改为页面内更新：提交成功后原地标记为已撤销，避免整页重载。
+  var revokeForms = document.querySelectorAll("form[data-share-revoke]");
+  for (var m = 0; m < revokeForms.length; m++) {
+    revokeForms[m].addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      revokeShare(this);
+    });
+  }
+
+  function revokeShare(form) {
+    var btn = form.querySelector('button[type="submit"]');
+    if (btn) {
+      btn.disabled = true;
+    }
+    fetch(form.getAttribute("action"), {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-Requested-With": "fetch"
+      },
+      body: new URLSearchParams(new FormData(form)).toString(),
+      credentials: "same-origin"
+    })
+      .then(function (res) {
+        if (!res.ok) {
+          throw new Error("revoke failed");
+        }
+        var row = form.closest(".share-row");
+        form.remove();
+        var status = row ? row.querySelector("[data-share-status]") : null;
+        if (status) {
+          status.textContent = "已撤销";
+        }
+      })
+      .catch(function () {
+        // 出错时回退到普通提交，由服务端给出错误提示。
+        if (btn) {
+          btn.disabled = false;
+        }
+        form.submit();
+      });
+  }
+
   // 创建分享后的结果用弹窗展示，避免在页面上再占一块面板。
   var shareDialog = document.getElementById("share-dialog");
   if (shareDialog) {
