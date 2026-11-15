@@ -164,6 +164,43 @@
     setInterval(flush, 30000);
   }
 
+  // 访客记录面板的排序与刷新改为页面内替换，避免整页重载时闪一下。
+  if (document.getElementById("visits")) {
+    document.addEventListener("click", function (ev) {
+      var link = ev.target.closest ? ev.target.closest("a[data-visits-nav]") : null;
+      if (!link) {
+        return;
+      }
+      ev.preventDefault();
+      reloadVisits(link);
+    });
+  }
+
+  function reloadVisits(link) {
+    fetch(link.href, { credentials: "same-origin" })
+      .then(function (res) {
+        if (!res.ok) {
+          throw new Error("load visits failed");
+        }
+        return res.text();
+      })
+      .then(function (html) {
+        var doc = new DOMParser().parseFromString(html, "text/html");
+        var next = doc.getElementById("visits");
+        var current = document.getElementById("visits");
+        if (!next || !current) {
+          throw new Error("missing visits panel");
+        }
+        current.replaceWith(next);
+        history.replaceState(null, "", link.getAttribute("href"));
+        next.scrollIntoView({ block: "start" });
+      })
+      .catch(function () {
+        // 出错时回退到普通跳转。
+        location.href = link.href;
+      });
+  }
+
   function copyText(btn) {
     var text = btn.getAttribute("data-copy");
     if (!text || !navigator.clipboard) {

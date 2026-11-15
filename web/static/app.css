@@ -284,6 +284,17 @@ pre {
   font-size: 12px;
 }
 
+/* 纯图标按钮：方形、无文字。 */
+.btn--icon {
+  padding: 5px;
+  width: 28px;
+  height: 28px;
+}
+
+.btn--icon svg {
+  display: block;
+}
+
 .btn--block {
   display: flex;
   width: 100%;
