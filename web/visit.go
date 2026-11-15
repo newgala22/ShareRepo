@@ -26,17 +26,31 @@ const (
 	visitCookieName = "oh_visit"
 	// visitIdleTTL 是一次访客会话的闲置有效期，页面每次打开或上报都会续期。
 	visitIdleTTL = 30 * time.Minute
+	// visitCountGap 是判定新一次浏览的最小间隔：同一 IP 在该间隔内的重复访问只计一次，
+	// 间隔超过后才算作新的一次浏览。
+	visitCountGap = 3 * time.Minute
 	// maxVisitDelta 单次上报允许的最大活跃时长，防止异常数据把停留时间撑大。
 	maxVisitDelta = 30 * time.Minute
 	maxUserAgent  = 300
 )
 
-// beginVisit 为分享访问者创建或复用访客会话：同一浏览器在有效期内连续浏览同一个分享时复用同一条记录。
+// beginVisit 为分享访问者创建或复用访客会话：同一浏览器在有效期内连续浏览同一个分享时复用同一条记录；
+// 拿不到有效 Cookie 时，同一 IP 在统计窗口内重复打开同一分享也视为同一次访问。
 func (s *Server) beginVisit(w http.ResponseWriter, r *http.Request, repo *store.Repo, share *store.Share) bool {
 	now := time.Now()
 	if id, shareID, ok := s.visitCookieValue(r); ok && shareID == share.ID {
-		if err := s.st.TouchVisit(r.Context(), id, now); err == nil {
+		if err := s.st.TouchVisit(r.Context(), id, now, visitCountGap); err == nil {
 			s.setVisitCookie(w, repo, id, shareID, now)
+			return true
+		}
+	}
+
+	ip := s.clientIP(r)
+	if id, err := s.st.RecentVisitByIP(r.Context(), share.ID, ip, now.Add(-visitCountGap)); err != nil {
+		slog.Warn("find recent visit", "err", err)
+	} else if id != "" {
+		if err := s.st.TouchVisit(r.Context(), id, now, visitCountGap); err == nil {
+			s.setVisitCookie(w, repo, id, share.ID, now)
 			return true
 		}
 	}
@@ -46,7 +60,6 @@ func (s *Server) beginVisit(w http.ResponseWriter, r *http.Request, repo *store.
 		slog.Error("generate visit id", "err", err)
 		return false
 	}
-	ip := s.clientIP(r)
 	province := geoip.Lookup(ip)
 	ua := truncateText(r.UserAgent(), maxUserAgent)
 	if err := s.st.CreateVisit(r.Context(), id, share.ID, repo.ID, ip, province, ua, now); err != nil {

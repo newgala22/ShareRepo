@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"time"
 )
 
@@ -34,12 +35,31 @@ func (s *Store) CreateVisit(ctx context.Context, id, shareID string, repoID int6
 	return err
 }
 
-// TouchVisit 更新访客的最近活跃时间并累加页面访问数。
-func (s *Store) TouchVisit(ctx context.Context, id string, now time.Time) error {
+// TouchVisit 更新访客的最近活跃时间；只有距上次活跃超过 viewGap 才累加浏览次数，
+// 避免同一访客在短时间内反复刷新把浏览次数撑大。
+func (s *Store) TouchVisit(ctx context.Context, id string, now time.Time, viewGap time.Duration) error {
 	_, err := s.db.ExecContext(ctx,
-		`UPDATE visits SET last_seen_at = ?, page_views = page_views + 1 WHERE id = ?`,
-		now.Unix(), id)
+		`UPDATE visits
+		 SET last_seen_at = ?,
+		     page_views = page_views + CASE WHEN ? - last_seen_at >= ? THEN 1 ELSE 0 END
+		 WHERE id = ?`,
+		now.Unix(), now.Unix(), int64(viewGap/time.Second), id)
 	return err
+}
+
+// RecentVisitByIP 查找同一分享下同一 IP 在 since 之后仍然活跃的最近访客记录，
+// 没有匹配时返回空字符串，让调用方新建记录。
+func (s *Store) RecentVisitByIP(ctx context.Context, shareID, ip string, since time.Time) (string, error) {
+	var id string
+	err := s.db.QueryRowContext(ctx,
+		`SELECT id FROM visits
+		 WHERE share_id = ? AND ip = ? AND last_seen_at >= ?
+		 ORDER BY last_seen_at DESC, rowid DESC
+		 LIMIT 1`, shareID, ip, since.Unix()).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return id, err
 }
 
 // AddVisitDuration 累加访客在当前页面的活跃时长（毫秒）。

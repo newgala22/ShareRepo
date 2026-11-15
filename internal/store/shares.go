@@ -15,8 +15,7 @@ type Share struct {
 	PasswordEnc   sql.NullString
 	ExpiresAt     *time.Time
 	RevokedAt     *time.Time
-	ViewCount     int64
-	LastViewAt    *time.Time
+	VisitCount    int64
 	CreatedAt     time.Time
 	OwnerName     string
 	RepoName      string
@@ -24,8 +23,9 @@ type Share struct {
 }
 
 // shareSelect 是分享查询共用的字段与关联，调用方在末尾追加 WHERE 子句。
+// 访问次数直接取访客记录数，与访客列表使用同一套按 IP/时间窗口去重的口径。
 const shareSelect = `SELECT s.id, s.repo_id, s.password_hash, s.password_enc, s.expires_at, s.revoked_at,
-        s.view_count, s.last_view_at, s.created_at, u.username, r.name, r.default_branch
+        (SELECT COUNT(*) FROM visits v WHERE v.share_id = s.id), s.created_at, u.username, r.name, r.default_branch
  FROM shares s
  JOIN repos r ON r.id = s.repo_id
  JOIN users u ON u.id = r.owner_id`
@@ -127,8 +127,8 @@ func (s *Store) ListAllShares(ctx context.Context) ([]Share, error) {
 	return s.queryShares(ctx, shareSelect+` ORDER BY s.created_at DESC, s.rowid DESC`)
 }
 
-// MergeShares 把重复的分享合并到 keepID：访客记录改挂到保留记录，访问计数与最近访问时间
-// 一并汇总，然后删除多余记录，保证同一仓库中相同密码只保留一条链接。
+// MergeShares 把重复的分享合并到 keepID：访客记录改挂到保留记录后删除多余记录，
+// 保证同一仓库中相同密码只保留一条链接；访问次数由此自动汇总。
 func (s *Store) MergeShares(ctx context.Context, keepID string, dropIDs []string) error {
 	if len(dropIDs) == 0 {
 		return nil
@@ -144,26 +144,6 @@ func (s *Store) MergeShares(ctx context.Context, keepID string, dropIDs []string
 		args = append(args, id)
 	}
 	placeholders := strings.TrimSuffix(strings.Repeat("?, ", len(dropIDs)), ", ")
-
-	var views int64
-	var lastView sql.NullInt64
-	if err := tx.QueryRowContext(ctx,
-		`SELECT COALESCE(SUM(view_count), 0), MAX(last_view_at) FROM shares WHERE id IN (`+placeholders+`)`,
-		args...).Scan(&views, &lastView); err != nil {
-		return err
-	}
-	var update string
-	var updateArgs []any
-	if lastView.Valid {
-		update = `UPDATE shares SET view_count = view_count + ?, last_view_at = MAX(COALESCE(last_view_at, 0), ?) WHERE id = ?`
-		updateArgs = []any{views, lastView.Int64, keepID}
-	} else {
-		update = `UPDATE shares SET view_count = view_count + ? WHERE id = ?`
-		updateArgs = []any{views, keepID}
-	}
-	if _, err := tx.ExecContext(ctx, update, updateArgs...); err != nil {
-		return err
-	}
 
 	visitArgs := append([]any{keepID}, args...)
 	if _, err := tx.ExecContext(ctx,
@@ -209,22 +189,14 @@ func (s *Store) RevokeShare(ctx context.Context, ownerID int64, id string) (bool
 	return n > 0, err
 }
 
-// TouchShareView 累加分享访问计数并记录最近访问时间。
-func (s *Store) TouchShareView(ctx context.Context, id string) error {
-	_, err := s.db.ExecContext(ctx,
-		`UPDATE shares SET view_count = view_count + 1, last_view_at = ? WHERE id = ?`,
-		time.Now().Unix(), id)
-	return err
-}
-
 func scanShare(sc interface{ Scan(...any) error }) (*Share, error) {
 	var sh Share
 	var password, encrypted sql.NullString
-	var expires, revoked, lastView sql.NullInt64
+	var expires, revoked sql.NullInt64
 	var created int64
 	if err := sc.Scan(
 		&sh.ID, &sh.RepoID, &password, &encrypted, &expires, &revoked,
-		&sh.ViewCount, &lastView, &created, &sh.OwnerName, &sh.RepoName, &sh.DefaultBranch,
+		&sh.VisitCount, &created, &sh.OwnerName, &sh.RepoName, &sh.DefaultBranch,
 	); err != nil {
 		return nil, err
 	}
@@ -238,10 +210,6 @@ func scanShare(sc interface{ Scan(...any) error }) (*Share, error) {
 	if revoked.Valid {
 		v := time.Unix(revoked.Int64, 0)
 		sh.RevokedAt = &v
-	}
-	if lastView.Valid {
-		v := time.Unix(lastView.Int64, 0)
-		sh.LastViewAt = &v
 	}
 	return &sh, nil
 }

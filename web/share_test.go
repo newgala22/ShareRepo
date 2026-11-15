@@ -350,12 +350,6 @@ func TestMergeDuplicateShares(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create duplicate share: %v", err)
 	}
-	if err := f.st.TouchShareView(ctx, f.share.ID); err != nil {
-		t.Fatalf("touch old share: %v", err)
-	}
-	if err := f.st.TouchShareView(ctx, dup.ID); err != nil {
-		t.Fatalf("touch duplicate share: %v", err)
-	}
 	if err := f.st.CreateVisit(ctx, "visit-old", f.share.ID, f.repo.ID,
 		"203.0.113.9", "浙江省", "ua", time.Now()); err != nil {
 		t.Fatalf("create visit: %v", err)
@@ -376,8 +370,8 @@ func TestMergeDuplicateShares(t *testing.T) {
 	if shares[0].ID != dup.ID {
 		t.Fatalf("kept share = %q, want the newest %q", shares[0].ID, dup.ID)
 	}
-	if shares[0].ViewCount != 2 {
-		t.Fatalf("view count = %d, want 2", shares[0].ViewCount)
+	if shares[0].VisitCount != 1 {
+		t.Fatalf("visit count = %d, want 1", shares[0].VisitCount)
 	}
 
 	visits, err := f.st.ListVisitsByOwner(ctx, f.user.ID, 10, false)

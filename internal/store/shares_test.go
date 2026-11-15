@@ -109,12 +109,6 @@ func TestMergeSharesCombinesVisitsAndCounts(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create drop share: %v", err)
 	}
-	if err := st.TouchShareView(ctx, keep.ID); err != nil {
-		t.Fatalf("touch keep view: %v", err)
-	}
-	if err := st.TouchShareView(ctx, drop.ID); err != nil {
-		t.Fatalf("touch drop view: %v", err)
-	}
 	if err := st.CreateVisit(ctx, "visit-drop", drop.ID, repo.ID,
 		"203.0.113.9", "浙江省", "ua", time.Now()); err != nil {
 		t.Fatalf("create visit: %v", err)
@@ -131,8 +125,8 @@ func TestMergeSharesCombinesVisitsAndCounts(t *testing.T) {
 	if len(shares) != 1 || shares[0].ID != keep.ID {
 		t.Fatalf("shares after merge = %#v", shares)
 	}
-	if shares[0].ViewCount != 2 {
-		t.Fatalf("view count = %d, want 2", shares[0].ViewCount)
+	if shares[0].VisitCount != 1 {
+		t.Fatalf("visit count = %d, want 1", shares[0].VisitCount)
 	}
 
 	visits, err := st.ListVisitsByOwner(ctx, user.ID, 10, false)

@@ -100,7 +100,7 @@ func TestShareVisitTracking(t *testing.T) {
 		t.Fatalf("ip/province = %q/%q", visits[0].IP, visits[0].Province)
 	}
 
-	// 同一访客再次浏览时复用同一条记录，只累加页面浏览数。
+	// 同一访客在统计窗口内再次浏览时复用同一条记录，停留时间续期但浏览次数不累加。
 	rec = doRequest(t, f.handler, http.MethodGet, "/gala/demo/tree/main", nil, cookie)
 	if renewed := visitCookieFrom(rec); renewed == nil {
 		t.Fatal("visit cookie should be renewed on page view")
@@ -114,8 +114,33 @@ func TestShareVisitTracking(t *testing.T) {
 	if len(visits) != 1 {
 		t.Fatalf("visit count after reload = %d, want 1", len(visits))
 	}
-	if visits[0].PageViews != 2 {
-		t.Fatalf("page views after reload = %d, want 2", visits[0].PageViews)
+	if visits[0].PageViews != 1 {
+		t.Fatalf("page views after reload = %d, want 1", visits[0].PageViews)
+	}
+
+	// 同一 IP 在统计窗口内换浏览器（没有访客 Cookie）打开同一分享，仍算同一次访问。
+	rec = doRequest(t, f.handler, http.MethodGet, "/gala/demo/tree/main", nil)
+	if visitCookieFrom(rec) == nil {
+		t.Fatal("same-ip visit should still return a visit cookie")
+	}
+	visits, err = f.st.ListVisitsByOwner(ctx, f.user.ID, 10, false)
+	if err != nil {
+		t.Fatalf("list visits: %v", err)
+	}
+	if len(visits) != 1 {
+		t.Fatalf("visit count after same-ip reopen = %d, want 1", len(visits))
+	}
+	if visits[0].PageViews != 1 {
+		t.Fatalf("page views after same-ip reopen = %d, want 1", visits[0].PageViews)
+	}
+
+	// 分享链接板块的访问次数与访客记录一致，窗口内重复打开不会增加。
+	shares, err := f.st.ListSharesByRepo(ctx, f.repo.ID)
+	if err != nil {
+		t.Fatalf("list shares: %v", err)
+	}
+	if len(shares) != 1 || shares[0].VisitCount != 1 {
+		t.Fatalf("share visit count = %+v, want 1", shares)
 	}
 
 	// 伪造 Cookie 不会写入时长。
@@ -219,7 +244,7 @@ func TestDashboardShowsVisitsAndSortToggle(t *testing.T) {
 	body := rec.Body.String()
 	for _, want := range []string{
 		"访客记录", "203.0.113.7", "浙江省", "1 分 5 秒", "Mozilla/5.0",
-		"已按打开时间从旧到新顺序", `href="/dashboard?visits=asc#visits"`,
+		"2 次访问", "已按打开时间从旧到新顺序", `href="/dashboard?visits=asc#visits"`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("dashboard lacks %q", want)

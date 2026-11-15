@@ -602,9 +602,6 @@ func (s *Server) repoViewer(w http.ResponseWriter, r *http.Request, track bool) 
 		http.Redirect(w, r, repoBase(repo.OwnerUsername, repo.Name), http.StatusSeeOther)
 		return nil, false
 	}
-	if err := s.st.TouchShareView(r.Context(), share.ID); err != nil {
-		slog.Warn("touch share view", "err", err)
-	}
 	v := s.shareViewer(repo)
 	if track && s.beginVisit(w, r, repo, share) {
 		v.View.VisitPing = v.View.BasePath + "/visit/ping"

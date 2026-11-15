@@ -455,7 +455,7 @@ func (s *Server) shareRows(shares []store.Share) []shareRow {
 			Link:      s.shareLink(sh.OwnerName, sh.RepoName),
 			Status:    status,
 			Expires:   expires,
-			Views:     sh.ViewCount,
+			Views:     sh.VisitCount,
 			CanRevoke: status == "有效",
 		}
 		if sh.PasswordEnc.Valid {
