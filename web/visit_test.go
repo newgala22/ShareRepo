@@ -45,7 +45,7 @@ func TestShareVisitTracking(t *testing.T) {
 	if c := visitCookieFrom(rec); c != nil {
 		t.Fatal("owner view should not create a visit cookie")
 	}
-	if visits, err := f.st.ListVisitsByOwner(ctx, f.user.ID, 10); err != nil {
+	if visits, err := f.st.ListVisitsByOwner(ctx, f.user.ID, 10, false); err != nil {
 		t.Fatalf("list visits: %v", err)
 	} else if len(visits) != 0 {
 		t.Fatalf("owner visits = %d, want 0", len(visits))
@@ -78,7 +78,7 @@ func TestShareVisitTracking(t *testing.T) {
 		t.Fatal("ping should renew the visit cookie")
 	}
 
-	visits, err := f.st.ListVisitsByOwner(ctx, f.user.ID, 10)
+	visits, err := f.st.ListVisitsByOwner(ctx, f.user.ID, 10, false)
 	if err != nil {
 		t.Fatalf("list visits: %v", err)
 	}
@@ -105,7 +105,7 @@ func TestShareVisitTracking(t *testing.T) {
 	} else {
 		cookie = renewed
 	}
-	visits, err = f.st.ListVisitsByOwner(ctx, f.user.ID, 10)
+	visits, err = f.st.ListVisitsByOwner(ctx, f.user.ID, 10, false)
 	if err != nil {
 		t.Fatalf("list visits: %v", err)
 	}
@@ -123,31 +123,50 @@ func TestShareVisitTracking(t *testing.T) {
 	req.AddCookie(&http.Cookie{Name: visitCookieName, Value: "forged|value|1|00"})
 	forgedRec := httptest.NewRecorder()
 	f.handler.ServeHTTP(forgedRec, req)
-	if visits, err = f.st.ListVisitsByOwner(ctx, f.user.ID, 10); err != nil {
+	if visits, err = f.st.ListVisitsByOwner(ctx, f.user.ID, 10, false); err != nil {
 		t.Fatalf("list visits: %v", err)
 	} else if visits[0].DurationMS != 5000 {
 		t.Fatalf("forged ping changed duration to %d", visits[0].DurationMS)
 	}
 }
 
-func TestDashboardShowsVisits(t *testing.T) {
+func TestDashboardShowsVisitsAndSortToggle(t *testing.T) {
 	f := newShareFixture(t, "")
 	ctx := context.Background()
 
-	// 直接写入一条访客记录，避免依赖页面渲染成功。
-	if err := f.st.CreateVisit(ctx, "visit-1", "legacy-id", f.repo.ID,
-		"203.0.113.7", "浙江省", "Mozilla/5.0", time.Now()); err != nil {
+	// 写入两条时间不同的访客记录，用于校验排序与切换按钮。
+	if err := f.st.CreateVisit(ctx, "visit-old", "legacy-id", f.repo.ID,
+		"203.0.113.7", "浙江省", "Mozilla/5.0", time.Now().Add(-2*time.Minute)); err != nil {
 		t.Fatalf("create visit: %v", err)
 	}
-	if err := f.st.AddVisitDuration(ctx, "visit-1", 65000, time.Now()); err != nil {
+	if err := f.st.AddVisitDuration(ctx, "visit-old", 65000, time.Now()); err != nil {
 		t.Fatalf("add duration: %v", err)
+	}
+	if err := f.st.CreateVisit(ctx, "visit-new", "legacy-id", f.repo.ID,
+		"203.0.113.8", "江苏省", "curl/8", time.Now()); err != nil {
+		t.Fatalf("create visit: %v", err)
 	}
 
 	rec := doRequest(t, f.handler, http.MethodGet, "/dashboard", nil, f.session)
 	body := rec.Body.String()
-	for _, want := range []string{"访客记录", "203.0.113.7", "浙江省", "1 分 5 秒", "Mozilla/5.0"} {
+	for _, want := range []string{
+		"访客记录", "203.0.113.7", "浙江省", "1 分 5 秒", "Mozilla/5.0",
+		"按打开时间倒序", `href="/dashboard?visits=asc#visits"`,
+	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("dashboard lacks %q", want)
 		}
+	}
+	if strings.Index(body, "203.0.113.8") > strings.Index(body, "203.0.113.7") {
+		t.Fatal("default order should be descending")
+	}
+
+	rec = doRequest(t, f.handler, http.MethodGet, "/dashboard?visits=asc", nil, f.session)
+	body = rec.Body.String()
+	if !strings.Contains(body, "按打开时间正序") || !strings.Contains(body, `href="/dashboard?visits=desc#visits"`) {
+		t.Fatal("ascending dashboard lacks the sort toggle state")
+	}
+	if strings.Index(body, "203.0.113.7") > strings.Index(body, "203.0.113.8") {
+		t.Fatal("ascending order should list the older visit first")
 	}
 }

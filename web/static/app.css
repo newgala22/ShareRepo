@@ -342,6 +342,12 @@ pre {
   margin: 0;
 }
 
+.panel-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .notice {
   border-left: 3px solid var(--accent);
   background: var(--bg-soft);

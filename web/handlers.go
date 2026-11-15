@@ -26,10 +26,13 @@ type pageData struct {
 
 type dashboardData struct {
 	pageData
-	Repos    []store.Repo
-	Shares   []shareRow
-	NewShare string
-	Visits   []visitRow
+	Repos           []store.Repo
+	Shares          []shareRow
+	NewShare        string
+	Visits          []visitRow
+	VisitsAsc       bool
+	VisitToggleURL  string
+	VisitRefreshURL string
 }
 
 var repoNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
@@ -271,16 +274,25 @@ func (s *Server) renderDashboard(w http.ResponseWriter, r *http.Request, cu *cur
 	if err != nil {
 		slog.Error("list shares", "err", err)
 	}
-	visits, err := s.st.ListVisitsByOwner(r.Context(), cu.User.ID, 100)
+	ascending := r.URL.Query().Get("visits") == "asc"
+	visits, err := s.st.ListVisitsByOwner(r.Context(), cu.User.ID, 100, ascending)
 	if err != nil {
 		slog.Error("list visits", "err", err)
 	}
 	d := dashboardData{
-		pageData: s.pageWithError(r, "控制台", errMsg),
-		Repos:    repos,
-		Shares:   s.shareRows(shares),
-		NewShare: newShare,
-		Visits:   s.visitRows(visits),
+		pageData:  s.pageWithError(r, "控制台", errMsg),
+		Repos:     repos,
+		Shares:    s.shareRows(shares),
+		NewShare:  newShare,
+		Visits:    s.visitRows(visits),
+		VisitsAsc: ascending,
+	}
+	if ascending {
+		d.VisitToggleURL = "/dashboard?visits=desc#visits"
+		d.VisitRefreshURL = "/dashboard?visits=asc#visits"
+	} else {
+		d.VisitToggleURL = "/dashboard?visits=asc#visits"
+		d.VisitRefreshURL = "/dashboard#visits"
 	}
 	s.rn.render(w, status, "dashboard", d)
 }

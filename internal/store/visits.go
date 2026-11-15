@@ -46,15 +46,19 @@ func (s *Store) AddVisitDuration(ctx context.Context, id string, deltaMS int64, 
 	return err
 }
 
-// ListVisitsByOwner 列出用户名下所有分享的访客记录，按开始时间倒序。
-func (s *Store) ListVisitsByOwner(ctx context.Context, ownerID int64, limit int) ([]Visit, error) {
+// ListVisitsByOwner 列出用户名下所有分享的访客记录，可按开始时间正序或倒序返回。
+func (s *Store) ListVisitsByOwner(ctx context.Context, ownerID int64, limit int, ascending bool) ([]Visit, error) {
+	order := "DESC"
+	if ascending {
+		order = "ASC"
+	}
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT v.id, v.share_id, v.repo_id, v.ip, v.province, v.user_agent,
 		        v.started_at, v.last_seen_at, v.duration_ms, v.page_views, r.name
 		 FROM visits v
 		 JOIN repos r ON r.id = v.repo_id
 		 WHERE r.owner_id = ?
-		 ORDER BY v.started_at DESC, v.rowid DESC
+		 ORDER BY v.started_at `+order+`, v.rowid `+order+`
 		 LIMIT ?`, ownerID, limit)
 	if err != nil {
 		return nil, err
