@@ -108,14 +108,15 @@ type treeEntryView struct {
 
 // latestCommitView 展示代码页顶部的最新提交摘要与提交总数。
 type latestCommitView struct {
-	Subject     string
-	Author      string
-	When        string
-	WhenISO     string
-	Short       string
-	Link        string
-	CommitCount int
-	CommitsLink string
+	Subject       string
+	Author        string
+	AuthorInitial string
+	When          string
+	WhenISO       string
+	Short         string
+	Link          string
+	CommitCount   int
+	CommitsLink   string
 }
 
 type fileViewData struct {
@@ -307,14 +308,15 @@ func (s *Server) renderTree(w http.ResponseWriter, r *http.Request, v *viewer, i
 	if info, err := gitread.Commit(gr, commit.Hash.String()); err == nil {
 		count, _ := gitread.CommitCount(r.Context(), view.RepoPath, commit.Hash.String())
 		d.Latest = &latestCommitView{
-			Subject:     info.Subject,
-			Author:      info.Author,
-			When:        relativeTime(info.When),
-			WhenISO:     info.When.Format(time.RFC3339),
-			Short:       info.Short,
-			Link:        view.commitLink(info.Hash),
-			CommitCount: count,
-			CommitsLink: view.commitsLink(ref, 0),
+			Subject:       info.Subject,
+			Author:        info.Author,
+			AuthorInitial: authorInitial(info.Author),
+			When:          relativeTime(info.When),
+			WhenISO:       info.When.Format(time.RFC3339),
+			Short:         info.Short,
+			Link:          view.commitLink(info.Hash),
+			CommitCount:   count,
+			CommitsLink:   view.commitsLink(ref, 0),
 		}
 	}
 
@@ -1242,6 +1244,15 @@ func joinPath(dir, name string) string {
 		return name
 	}
 	return dir + "/" + name
+}
+
+// authorInitial 取作者名首字符，用作提交栏头像占位。
+func authorInitial(name string) string {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return "?"
+	}
+	return strings.ToUpper(string([]rune(name)[0]))
 }
 
 // relativeTime 把提交时间转换为「刚刚 / N 分钟前 / N 天前」等相对描述。
