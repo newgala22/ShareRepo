@@ -9,8 +9,10 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"sharerepo/internal/auth"
+	"sharerepo/internal/config"
 	"sharerepo/internal/store"
 )
 
@@ -281,6 +283,109 @@ func TestCreateShareAddsAnotherLink(t *testing.T) {
 	if rec := doRequest(t, f.handler, http.MethodPost, "/gala/demo/unlock",
 		url.Values{"password": {"wrong"}}); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("wrong password status = %d, want 401", rec.Code)
+	}
+}
+
+func TestCreateShareReusesSamePassword(t *testing.T) {
+	f := newShareFixture(t, "secret1")
+	ctx := context.Background()
+
+	create := func() *httptest.ResponseRecorder {
+		return doRequest(t, f.handler, http.MethodPost, "/dashboard/shares", url.Values{
+			"csrf":     {f.csrf},
+			"repo_id":  {strconv.FormatInt(f.repo.ID, 10)},
+			"password": {"secret1"},
+			"days":     {"90"},
+		}, f.session)
+	}
+
+	rec := create()
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	body := rec.Body.String()
+	idx := strings.Index(body, "<h2>分享链接</h2>")
+	if idx < 0 {
+		t.Fatal("share list panel missing")
+	}
+	if n := strings.Count(body[idx:], `<div class="share-row">`); n != 1 {
+		t.Fatalf("share list shows %d rows, want 1", n)
+	}
+
+	shares, err := f.st.ListSharesByRepo(ctx, f.repo.ID)
+	if err != nil {
+		t.Fatalf("list shares: %v", err)
+	}
+	if len(shares) != 1 || shares[0].ID != f.share.ID {
+		t.Fatalf("shares = %#v, want the existing record", shares)
+	}
+	if shares[0].ExpiresAt == nil || time.Until(*shares[0].ExpiresAt) < 80*24*time.Hour {
+		t.Fatalf("expires = %v, want a renewed expiry", shares[0].ExpiresAt)
+	}
+
+	// 撤销后用相同密码重新创建，会恢复原记录而不是新增链接。
+	if _, err := f.st.RevokeShare(ctx, f.user.ID, f.share.ID); err != nil {
+		t.Fatalf("revoke share: %v", err)
+	}
+	if rec := create(); rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	shares, err = f.st.ListSharesByRepo(ctx, f.repo.ID)
+	if err != nil {
+		t.Fatalf("list shares: %v", err)
+	}
+	if len(shares) != 1 || shares[0].ID != f.share.ID || shares[0].RevokedAt != nil {
+		t.Fatalf("revived shares = %#v", shares)
+	}
+	if got := unlockShareID(t, f.handler, "secret1"); got != f.share.ID {
+		t.Fatalf("unlocked share %q, want %q", got, f.share.ID)
+	}
+}
+
+func TestMergeDuplicateShares(t *testing.T) {
+	f := newShareFixture(t, "")
+	ctx := context.Background()
+
+	dup, err := f.st.CreateShare(ctx, "dup-share", f.repo.ID, "", "", nil)
+	if err != nil {
+		t.Fatalf("create duplicate share: %v", err)
+	}
+	if err := f.st.TouchShareView(ctx, f.share.ID); err != nil {
+		t.Fatalf("touch old share: %v", err)
+	}
+	if err := f.st.TouchShareView(ctx, dup.ID); err != nil {
+		t.Fatalf("touch duplicate share: %v", err)
+	}
+	if err := f.st.CreateVisit(ctx, "visit-old", f.share.ID, f.repo.ID,
+		"203.0.113.9", "浙江省", "ua", time.Now()); err != nil {
+		t.Fatalf("create visit: %v", err)
+	}
+
+	server := &Server{cfg: config.Config{Secret: "test-secret"}, st: f.st}
+	if err := server.mergeDuplicateShares(ctx); err != nil {
+		t.Fatalf("merge duplicate shares: %v", err)
+	}
+
+	shares, err := f.st.ListSharesByRepo(ctx, f.repo.ID)
+	if err != nil {
+		t.Fatalf("list shares: %v", err)
+	}
+	if len(shares) != 1 {
+		t.Fatalf("share count = %d, want 1", len(shares))
+	}
+	if shares[0].ID != dup.ID {
+		t.Fatalf("kept share = %q, want the newest %q", shares[0].ID, dup.ID)
+	}
+	if shares[0].ViewCount != 2 {
+		t.Fatalf("view count = %d, want 2", shares[0].ViewCount)
+	}
+
+	visits, err := f.st.ListVisitsByOwner(ctx, f.user.ID, 10, false)
+	if err != nil {
+		t.Fatalf("list visits: %v", err)
+	}
+	if len(visits) != 1 || visits[0].ShareID != dup.ID {
+		t.Fatalf("visits after merge = %#v", visits)
 	}
 }
 

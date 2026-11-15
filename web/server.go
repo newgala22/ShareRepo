@@ -2,8 +2,10 @@
 package web
 
 import (
+	"context"
 	"database/sql"
 	"io/fs"
+	"log/slog"
 	"net/http"
 
 	"sharerepo/internal/config"
@@ -36,6 +38,10 @@ func New(cfg config.Config, database *sql.DB, git *gitstore.Store) (http.Handler
 		git:    git,
 		rn:     rn,
 		static: http.FileServerFS(sub),
+	}
+	// 合并旧版本留下的重复分享记录，避免控制台出现多个相同链接。
+	if err := s.mergeDuplicateShares(context.Background()); err != nil {
+		slog.Warn("merge duplicate shares", "err", err)
 	}
 	mux := http.NewServeMux()
 	s.routes(mux)

@@ -105,7 +105,7 @@ func (s *Server) repoUnlock(w http.ResponseWriter, r *http.Request) {
 }
 
 // createShare 为当前用户的仓库创建分享，可选密码与有效期；密码既存 argon2 哈希用于校验，也存可解密副本用于展示。
-// 每次创建都会新增一条分享记录，同一个仓库可以有多条链接，靠访问密码区分。
+// 同一个仓库可以有多条链接，靠访问密码区分；相同密码只会保留一条记录。
 func (s *Server) createShare(w http.ResponseWriter, r *http.Request) {
 	cu := s.requireUser(w, r)
 	if cu == nil {
@@ -165,7 +165,7 @@ func (s *Server) createShare(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if _, err := s.insertShare(r.Context(), repo.ID, hash, encrypted, expiresAt); err != nil {
+	if err := s.saveShare(r.Context(), repo.ID, hash, encrypted, password, expiresAt); err != nil {
 		slog.Error("create share", "err", err)
 		s.renderDashboard(w, r, cu, http.StatusInternalServerError, "创建分享失败", "")
 		return
@@ -176,6 +176,37 @@ func (s *Server) createShare(w http.ResponseWriter, r *http.Request) {
 		full += "#p=" + url.PathEscape(password)
 	}
 	s.renderDashboard(w, r, cu, http.StatusOK, "", full)
+}
+
+// saveShare 写入分享设置：同一个仓库中相同密码只保留一条记录，
+// 命中已有链接时更新有效期并恢复有效，避免产生多个相同链接。
+func (s *Server) saveShare(ctx context.Context, repoID int64, passwordHash, passwordEnc, password string, expiresAt *time.Time) error {
+	shares, err := s.st.ListSharesByRepo(ctx, repoID)
+	if err != nil {
+		return err
+	}
+
+	var keep *store.Share
+	var drops []string
+	for i := range shares {
+		share := &shares[i]
+		if !shareMatchesPassword(share, password) {
+			continue
+		}
+		if keep == nil {
+			keep = share
+			continue
+		}
+		drops = append(drops, share.ID)
+	}
+	if keep == nil {
+		_, err = s.insertShare(ctx, repoID, passwordHash, passwordEnc, expiresAt)
+		return err
+	}
+	if err := s.st.UpdateShare(ctx, keep.ID, passwordHash, passwordEnc, expiresAt); err != nil {
+		return err
+	}
+	return s.st.MergeShares(ctx, keep.ID, drops)
 }
 
 func (s *Server) revokeShare(w http.ResponseWriter, r *http.Request) {
@@ -302,18 +333,82 @@ func passwordlessShare(shares []store.Share) *store.Share {
 	return nil
 }
 
-// matchShare 在仓库的有效分享中按密码匹配：密码为空时回退到无密码分享。
+// matchShare 在分享列表中按密码匹配，返回第一条命中的记录（列表按创建时间倒序）。
 func matchShare(shares []store.Share, password string) *store.Share {
-	if password == "" {
-		return passwordlessShare(shares)
-	}
 	for i := range shares {
-		share := &shares[i]
-		if share.PasswordHash.Valid && auth.VerifyPassword(share.PasswordHash.String, password) {
-			return share
+		if shareMatchesPassword(&shares[i], password) {
+			return &shares[i]
 		}
 	}
 	return nil
+}
+
+// shareMatchesPassword 判断既有分享是否使用同一个访问密码；空密码对应无密码分享。
+func shareMatchesPassword(share *store.Share, password string) bool {
+	if password == "" {
+		return !share.PasswordHash.Valid
+	}
+	return share.PasswordHash.Valid && auth.VerifyPassword(share.PasswordHash.String, password)
+}
+
+// mergeDuplicateShares 合并历史数据中同一仓库、同一密码的重复分享记录，
+// 让旧版本产生的多个相同链接在控制台只显示一条。
+func (s *Server) mergeDuplicateShares(ctx context.Context) error {
+	shares, err := s.st.ListAllShares(ctx)
+	if err != nil {
+		return err
+	}
+
+	groups := make(map[string][]store.Share)
+	keys := make([]string, 0, len(shares))
+	for _, share := range shares {
+		key := s.shareLinkKey(share)
+		if _, ok := groups[key]; !ok {
+			keys = append(keys, key)
+		}
+		groups[key] = append(groups[key], share)
+	}
+
+	for _, key := range keys {
+		group := groups[key]
+		if len(group) < 2 {
+			continue
+		}
+		keep := &group[0]
+		for i := range group {
+			if shareActive(&group[i]) {
+				keep = &group[i]
+				break
+			}
+		}
+		drops := make([]string, 0, len(group)-1)
+		for i := range group {
+			if group[i].ID != keep.ID {
+				drops = append(drops, group[i].ID)
+			}
+		}
+		if err := s.st.MergeShares(ctx, keep.ID, drops); err != nil {
+			return fmt.Errorf("merge shares for %s: %w", key, err)
+		}
+	}
+	return nil
+}
+
+// shareLinkKey 返回分享链接的去重键：同一个仓库、同一个密码视为同一条链接。
+// 密码无法解密时退化为按 ID 区分，避免误合并不同的链接。
+func (s *Server) shareLinkKey(share store.Share) string {
+	repo := strconv.FormatInt(share.RepoID, 10)
+	if !share.PasswordHash.Valid {
+		return repo + "|"
+	}
+	if !share.PasswordEnc.Valid {
+		return repo + "|id:" + share.ID
+	}
+	password, err := auth.DecryptSecret(s.cfg.Secret, share.PasswordEnc.String)
+	if err != nil {
+		return repo + "|id:" + share.ID
+	}
+	return repo + "|p:" + password
 }
 
 // hasShare 判断分享 ID 是否在给定列表中，用于校验访客 Cookie 对应的分享是否仍有效。

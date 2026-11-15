@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"testing"
 	"time"
@@ -92,5 +93,57 @@ func TestListSharesByOwnerReturnsEveryShare(t *testing.T) {
 	}
 	if shares[0].ID != "newer" || shares[1].ID != "older" {
 		t.Fatalf("listed shares = %q, %q, want newer, older", shares[0].ID, shares[1].ID)
+	}
+}
+
+func TestMergeSharesCombinesVisitsAndCounts(t *testing.T) {
+	st := newTestStore(t)
+	ctx := context.Background()
+	user, repo := seedRepo(t, st)
+
+	keep, err := st.CreateShare(ctx, "keep", repo.ID, "", "", nil)
+	if err != nil {
+		t.Fatalf("create keep share: %v", err)
+	}
+	drop, err := st.CreateShare(ctx, "drop", repo.ID, "", "", nil)
+	if err != nil {
+		t.Fatalf("create drop share: %v", err)
+	}
+	if err := st.TouchShareView(ctx, keep.ID); err != nil {
+		t.Fatalf("touch keep view: %v", err)
+	}
+	if err := st.TouchShareView(ctx, drop.ID); err != nil {
+		t.Fatalf("touch drop view: %v", err)
+	}
+	if err := st.CreateVisit(ctx, "visit-drop", drop.ID, repo.ID,
+		"203.0.113.9", "浙江省", "ua", time.Now()); err != nil {
+		t.Fatalf("create visit: %v", err)
+	}
+
+	if err := st.MergeShares(ctx, keep.ID, []string{drop.ID}); err != nil {
+		t.Fatalf("merge shares: %v", err)
+	}
+
+	shares, err := st.ListSharesByRepo(ctx, repo.ID)
+	if err != nil {
+		t.Fatalf("list shares: %v", err)
+	}
+	if len(shares) != 1 || shares[0].ID != keep.ID {
+		t.Fatalf("shares after merge = %#v", shares)
+	}
+	if shares[0].ViewCount != 2 {
+		t.Fatalf("view count = %d, want 2", shares[0].ViewCount)
+	}
+
+	visits, err := st.ListVisitsByOwner(ctx, user.ID, 10, false)
+	if err != nil {
+		t.Fatalf("list visits: %v", err)
+	}
+	if len(visits) != 1 || visits[0].ShareID != keep.ID {
+		t.Fatalf("visits after merge = %#v", visits)
+	}
+
+	if _, err := st.ShareByID(ctx, drop.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("dropped share should be gone, err = %v", err)
 	}
 }

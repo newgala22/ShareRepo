@@ -219,7 +219,7 @@ func TestDashboardShowsVisitsAndSortToggle(t *testing.T) {
 	body := rec.Body.String()
 	for _, want := range []string{
 		"访客记录", "203.0.113.7", "浙江省", "1 分 5 秒", "Mozilla/5.0",
-		"按打开时间倒序", `href="/dashboard?visits=asc#visits"`,
+		"已按打开时间从旧到新顺序", `href="/dashboard?visits=asc#visits"`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("dashboard lacks %q", want)
@@ -231,7 +231,7 @@ func TestDashboardShowsVisitsAndSortToggle(t *testing.T) {
 
 	rec = doRequest(t, f.handler, http.MethodGet, "/dashboard?visits=asc", nil, f.session)
 	body = rec.Body.String()
-	if !strings.Contains(body, "按打开时间正序") || !strings.Contains(body, `href="/dashboard?visits=desc#visits"`) {
+	if !strings.Contains(body, "已按打开时间从新到旧顺序") || !strings.Contains(body, `href="/dashboard?visits=desc#visits"`) {
 		t.Fatal("ascending dashboard lacks the sort toggle state")
 	}
 	if strings.Index(body, "203.0.113.7") > strings.Index(body, "203.0.113.8") {
