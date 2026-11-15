@@ -39,6 +39,29 @@
     }
   });
 
+  // 「⋯」菜单同一时间只展开一个，点击外部区域或按 Esc 收起。
+  document.addEventListener("click", function (ev) {
+    var menus = document.querySelectorAll(".menu[open]");
+    for (var i = 0; i < menus.length; i++) {
+      if (!menus[i].contains(ev.target)) {
+        menus[i].removeAttribute("open");
+      }
+    }
+  });
+
+  document.addEventListener("keydown", function (ev) {
+    if (ev.key === "Escape") {
+      closeMenus();
+    }
+  });
+
+  function closeMenus() {
+    var menus = document.querySelectorAll(".menu[open]");
+    for (var i = 0; i < menus.length; i++) {
+      menus[i].removeAttribute("open");
+    }
+  }
+
   // 撤销/恢复/删除分享改为页面内更新：成功后只替换分享列表，避免整页重载。
   var pendingShareForm = null;
   var confirmDialog = document.getElementById("confirm-dialog");
@@ -76,6 +99,7 @@
       return;
     }
     ev.preventDefault();
+    closeMenus();
     // 删除等不可恢复的操作先弹窗确认。
     if (form.hasAttribute("data-confirm") && confirmDialog) {
       pendingShareForm = form;
@@ -86,6 +110,7 @@
   });
 
   function shareAction(form) {
+    closeMenus();
     var btn = form.querySelector('button[type="submit"]');
     if (btn) {
       btn.disabled = true;
@@ -326,6 +351,17 @@
       return;
     }
     navigator.clipboard.writeText(text).then(function () {
+      // 图标按钮没有文字，用气泡提示反馈复制结果。
+      var tip = btn.getAttribute("data-tip");
+      if (tip) {
+        btn.setAttribute("data-tip", "已复制");
+        btn.classList.add("is-copied");
+        setTimeout(function () {
+          btn.setAttribute("data-tip", tip);
+          btn.classList.remove("is-copied");
+        }, 1500);
+        return;
+      }
       var original = btn.textContent;
       btn.textContent = "已复制";
       setTimeout(function () {
