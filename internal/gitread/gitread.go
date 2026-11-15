@@ -102,13 +102,60 @@ func DirEntries(repo *git.Repository, commit *object.Commit, dir string) ([]Entr
 			IsDir: e.Mode == filemode.Dir,
 		})
 	}
+	sortEntries(entries)
+	return entries, nil
+}
+
+// WalkTree 深度优先遍历提交的完整文件树，父目录排在子条目之前，
+// 同一层保持「目录优先、名称不区分大小写」的顺序，供侧栏文件树一次性构建。
+func WalkTree(commit *object.Commit) ([]Entry, error) {
+	tree, err := commit.Tree()
+	if err != nil {
+		return nil, err
+	}
+	var (
+		out  []Entry
+		walk func(dir string, t *object.Tree) error
+	)
+	walk = func(dir string, t *object.Tree) error {
+		entries := make([]Entry, 0, len(t.Entries))
+		for _, e := range t.Entries {
+			entries = append(entries, Entry{
+				Name:  e.Name,
+				Path:  joinPath(dir, e.Name),
+				IsDir: e.Mode == filemode.Dir,
+			})
+		}
+		sortEntries(entries)
+		for _, e := range entries {
+			out = append(out, e)
+			if !e.IsDir {
+				continue
+			}
+			sub, err := t.Tree(e.Name)
+			if err != nil {
+				return err
+			}
+			if err := walk(e.Path, sub); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if err := walk("", tree); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// sortEntries 按目录优先、名称不区分大小写排序。
+func sortEntries(entries []Entry) {
 	sort.Slice(entries, func(i, j int) bool {
 		if entries[i].IsDir != entries[j].IsDir {
 			return entries[i].IsDir
 		}
 		return strings.ToLower(entries[i].Name) < strings.ToLower(entries[j].Name)
 	})
-	return entries, nil
 }
 
 // ReadFile 读取提交中指定路径的文件内容。

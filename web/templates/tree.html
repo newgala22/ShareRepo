@@ -1,3 +1,45 @@
+{{define "file_tree"}}
+<ul class="tree-nav">
+  {{range .}}
+  <li>
+    {{if .IsDir}}
+    <details class="tree-nav__dir"{{if .Open}} open{{end}}>
+      <summary class="tree-nav__row{{if .Active}} tree-nav__row--active{{end}}">
+        <span class="tree-nav__chevron" aria-hidden="true">
+          <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor">
+            <path d="M6.22 3.22a.75.75 0 0 1 1.06 0l4.25 4.25a.75.75 0 0 1 0 1.06l-4.25 4.25a.751.751 0 0 1-1.06-1.06L9.94 8 6.22 4.28a.75.75 0 0 1 0-1.06Z"></path>
+          </svg>
+        </span>
+        <span class="tree-nav__icon tree-nav__icon--dir tree-nav__icon--closed" aria-hidden="true">
+          <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor">
+            <path d="M1.75 1A1.75 1.75 0 0 0 0 2.75v10.5C0 14.216.784 15 1.75 15h12.5A1.75 1.75 0 0 0 16 13.25v-8.5A1.75 1.75 0 0 0 14.25 3H7.5a.25.25 0 0 1-.2-.1l-.9-1.2C6.07 1.26 5.55 1 5 1H1.75Z"></path>
+          </svg>
+        </span>
+        <span class="tree-nav__icon tree-nav__icon--dir tree-nav__icon--open" aria-hidden="true">
+          <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor">
+            <path d="M.513 1.513A1.75 1.75 0 0 1 1.75 1h3.5c.55 0 1.07.26 1.4.7l.9 1.2a.25.25 0 0 0 .2.1H13a1 1 0 0 1 1 1v.5H2.75a.75.75 0 0 0 0 1.5h11.978a1 1 0 0 1 .994 1.117L15 13.25A1.75 1.75 0 0 1 13.25 15H1.75A1.75 1.75 0 0 1 0 13.25V2.75c0-.464.184-.91.513-1.237Z"></path>
+          </svg>
+        </span>
+        <a class="tree-nav__name" href="{{.Link}}" title="{{.Name}}">{{.Name}}</a>
+      </summary>
+      {{if .Children}}{{template "file_tree" .Children}}{{end}}
+    </details>
+    {{else}}
+    <a class="tree-nav__row{{if .Active}} tree-nav__row--active{{end}}" href="{{.Link}}" title="{{.Name}}">
+      <span class="tree-nav__chevron" aria-hidden="true"></span>
+      <span class="tree-nav__icon tree-nav__icon--file" aria-hidden="true">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor">
+          <path d="M2 1.75C2 .784 2.784 0 3.75 0h6.586c.464 0 .909.184 1.237.513l2.914 2.914c.329.328.513.773.513 1.237v9.586A1.75 1.75 0 0 1 13.25 16h-9.5A1.75 1.75 0 0 1 2 14.25Zm1.75-.25a.25.25 0 0 0-.25.25v12.5c0 .138.112.25.25.25h9.5a.25.25 0 0 0 .25-.25V6h-2.75A1.75 1.75 0 0 1 9 4.25V1.5Zm6.75.062V4.25c0 .138.112.25.25.25h2.688l-.011-.013-2.914-2.914-.013-.011Z"></path>
+        </svg>
+      </span>
+      <span class="tree-nav__name">{{.Name}}</span>
+    </a>
+    {{end}}
+  </li>
+  {{end}}
+</ul>
+{{end}}
+
 {{define "content"}}
 {{template "repo_header" .Header}}
 
@@ -15,79 +57,89 @@ git push sharerepo main</pre>
 {{end}}
 {{else}}
 
-<nav class="breadcrumbs">
-  {{range .Crumbs}}
-  <a href="{{.Link}}">{{.Name}}</a>
-  <span class="sep">/</span>
+<div class="repo-body{{if not .FileTree}} repo-body--full{{end}}">
+  {{if .FileTree}}
+  <aside class="file-tree">
+    <div class="file-tree__title">文件</div>
+    {{template "file_tree" .FileTree}}
+  </aside>
   {{end}}
-</nav>
-
-{{if .Latest}}
-<div class="commit-bar">
-  <div class="commit-bar-main">
-    <span class="commit-bar-avatar" aria-hidden="true">{{.Latest.AuthorInitial}}</span>
-    <span class="commit-bar-author">{{.Latest.Author}}</span>
-    <a class="commit-bar-subject" href="{{.Latest.Link}}" title="{{.Latest.Subject}}">{{.Latest.Subject}}</a>
-  </div>
-  <div class="commit-bar-meta">
-    <a class="commit-bar-sha" href="{{.Latest.Link}}">{{.Latest.Short}}</a>
-    <span aria-hidden="true">·</span>
-    <time datetime="{{.Latest.WhenISO}}" title="{{.Latest.WhenISO}}">{{.Latest.When}}</time>
-    <a class="commit-count" href="{{.Latest.CommitsLink}}">
-      <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true">
-        <path d="m.427 1.927 1.215 1.215a8.002 8.002 0 1 1-1.6 5.685.75.75 0 1 1 1.493-.154 6.5 6.5 0 1 0 1.18-4.458l1.358 1.358A.25.25 0 0 1 3.896 6H.25A.25.25 0 0 1 0 5.75V2.104a.25.25 0 0 1 .427-.177ZM7.75 4a.75.75 0 0 1 .75.75v2.992l2.028.812a.75.75 0 0 1-.557 1.392l-2.5-1A.751.751 0 0 1 7 8.25v-3.5A.75.75 0 0 1 7.75 4Z"/>
-      </svg>
-      <span>{{.Latest.CommitCount}} commits</span>
-    </a>
-  </div>
-</div>
-{{end}}
-
-{{if .Entries}}
-<div class="file-list">
-  {{range .Entries}}
-  <div class="file-row">
-    <span class="file-icon {{if .IsDir}}file-icon--dir{{else}}file-icon--file{{end}}" aria-hidden="true">
-      {{if .IsDir}}
-      <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor">
-        <path d="M1.75 1A1.75 1.75 0 0 0 0 2.75v10.5C0 14.216.784 15 1.75 15h12.5A1.75 1.75 0 0 0 16 13.25v-8.5A1.75 1.75 0 0 0 14.25 3H7.5a.25.25 0 0 1-.2-.1l-.9-1.2C6.07 1.26 5.55 1 5 1H1.75Z"></path>
-      </svg>
-      {{else}}
-      <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor">
-        <path d="M2 1.75C2 .784 2.784 0 3.75 0h6.586c.464 0 .909.184 1.237.513l2.914 2.914c.329.328.513.773.513 1.237v9.586A1.75 1.75 0 0 1 13.25 16h-9.5A1.75 1.75 0 0 1 2 14.25Zm1.75-.25a.25.25 0 0 0-.25.25v12.5c0 .138.112.25.25.25h9.5a.25.25 0 0 0 .25-.25V6h-2.75A1.75 1.75 0 0 1 9 4.25V1.5Zm6.75.062V4.25c0 .138.112.25.25.25h2.688l-.011-.013-2.914-2.914-.013-.011Z"></path>
-      </svg>
+  <div class="repo-content">
+    <nav class="breadcrumbs">
+      {{range .Crumbs}}
+      <a href="{{.Link}}">{{.Name}}</a>
+      <span class="sep">/</span>
       {{end}}
-    </span>
-    <a class="file-name" href="{{.Link}}">{{.Name}}</a>
-    <span class="file-commit">
-      {{if .CommitLink}}<a class="muted small" href="{{.CommitLink}}" title="{{.Message}}">{{.Message}}</a>{{end}}
-    </span>
-    <time class="file-when muted small" datetime="{{.WhenISO}}" title="{{.WhenISO}}">{{.When}}</time>
+    </nav>
+
+    {{if .Latest}}
+    <div class="commit-bar">
+      <div class="commit-bar-main">
+        <span class="commit-bar-avatar" aria-hidden="true">{{.Latest.AuthorInitial}}</span>
+        <span class="commit-bar-author">{{.Latest.Author}}</span>
+        <a class="commit-bar-subject" href="{{.Latest.Link}}" title="{{.Latest.Subject}}">{{.Latest.Subject}}</a>
+      </div>
+      <div class="commit-bar-meta">
+        <a class="commit-bar-sha" href="{{.Latest.Link}}">{{.Latest.Short}}</a>
+        <span aria-hidden="true">·</span>
+        <time datetime="{{.Latest.WhenISO}}" title="{{.Latest.WhenISO}}">{{.Latest.When}}</time>
+        <a class="commit-count" href="{{.Latest.CommitsLink}}">
+          <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true">
+            <path d="m.427 1.927 1.215 1.215a8.002 8.002 0 1 1-1.6 5.685.75.75 0 1 1 1.493-.154 6.5 6.5 0 1 0 1.18-4.458l1.358 1.358A.25.25 0 0 1 3.896 6H.25A.25.25 0 0 1 0 5.75V2.104a.25.25 0 0 1 .427-.177ZM7.75 4a.75.75 0 0 1 .75.75v2.992l2.028.812a.75.75 0 0 1-.557 1.392l-2.5-1A.751.751 0 0 1 7 8.25v-3.5A.75.75 0 0 1 7.75 4Z"></path>
+          </svg>
+          <span>{{.Latest.CommitCount}} commits</span>
+        </a>
+      </div>
+    </div>
+    {{end}}
+
+    {{if .Entries}}
+    <div class="file-list">
+      {{range .Entries}}
+      <div class="file-row">
+        <span class="file-icon {{if .IsDir}}file-icon--dir{{else}}file-icon--file{{end}}" aria-hidden="true">
+          {{if .IsDir}}
+          <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor">
+            <path d="M1.75 1A1.75 1.75 0 0 0 0 2.75v10.5C0 14.216.784 15 1.75 15h12.5A1.75 1.75 0 0 0 16 13.25v-8.5A1.75 1.75 0 0 0 14.25 3H7.5a.25.25 0 0 1-.2-.1l-.9-1.2C6.07 1.26 5.55 1 5 1H1.75Z"></path>
+          </svg>
+          {{else}}
+          <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor">
+            <path d="M2 1.75C2 .784 2.784 0 3.75 0h6.586c.464 0 .909.184 1.237.513l2.914 2.914c.329.328.513.773.513 1.237v9.586A1.75 1.75 0 0 1 13.25 16h-9.5A1.75 1.75 0 0 1 2 14.25Zm1.75-.25a.25.25 0 0 0-.25.25v12.5c0 .138.112.25.25.25h9.5a.25.25 0 0 0 .25-.25V6h-2.75A1.75 1.75 0 0 1 9 4.25V1.5Zm6.75.062V4.25c0 .138.112.25.25.25h2.688l-.011-.013-2.914-2.914-.013-.011Z"></path>
+          </svg>
+          {{end}}
+        </span>
+        <a class="file-name" href="{{.Link}}">{{.Name}}</a>
+        <span class="file-commit">
+          {{if .CommitLink}}<a class="muted small" href="{{.CommitLink}}" title="{{.Message}}">{{.Message}}</a>{{end}}
+        </span>
+        <time class="file-when muted small" datetime="{{.WhenISO}}" title="{{.WhenISO}}">{{.When}}</time>
+      </div>
+      {{end}}
+    </div>
+    {{end}}
+
+    {{if .File}}
+    <div class="blob-meta">
+      <span class="muted">{{.File.SizeText}}</span>
+      <a href="{{.File.RawLink}}">原始文件</a>
+      <a href="{{.File.BackLink}}">返回目录</a>
+    </div>
+    {{if .File.Binary}}
+    <div class="notice">二进制文件，不提供在线预览。</div>
+    {{else if .File.TooLarge}}
+    <div class="notice">文件超过 1 MB，不提供在线预览，请下载原始文件。</div>
+    {{else if .File.Markdown}}
+    <section class="readme">{{.File.HTML}}</section>
+    {{else}}
+    <div class="blob">{{.File.HTML}}</div>
+    {{end}}
+    {{end}}
+
+    {{if .Readme}}
+    <section class="readme">{{.Readme}}</section>
+    {{end}}
   </div>
-  {{end}}
 </div>
-{{end}}
-
-{{if .File}}
-<div class="blob-meta">
-  <span class="muted">{{.File.SizeText}}</span>
-  <a href="{{.File.RawLink}}">原始文件</a>
-  <a href="{{.File.BackLink}}">返回目录</a>
-</div>
-{{if .File.Binary}}
-<div class="notice">二进制文件，不提供在线预览。</div>
-{{else if .File.TooLarge}}
-<div class="notice">文件超过 1 MB，不提供在线预览，请下载原始文件。</div>
-{{else if .File.Markdown}}
-<section class="readme">{{.File.HTML}}</section>
-{{else}}
-<div class="blob">{{.File.HTML}}</div>
-{{end}}
-{{end}}
-
-{{if .Readme}}
-<section class="readme">{{.Readme}}</section>
-{{end}}
 
 {{end}}
 {{end}}

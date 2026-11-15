@@ -616,6 +616,132 @@ pre {
   background: var(--bg-soft);
 }
 
+/* 代码页布局参考 GitHub：左侧固定文件树，右侧展示当前目录内容或文件。
+   页面加宽后仍保持顶栏与内容同宽。 */
+body.repo-page .topbar__inner,
+body.repo-page .main {
+  max-width: 1200px;
+}
+
+.repo-body {
+  display: grid;
+  grid-template-columns: 264px minmax(0, 1fr);
+  align-items: start;
+  gap: 20px;
+}
+
+.repo-body--full {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.file-tree {
+  position: sticky;
+  top: 64px;
+  max-height: calc(100vh - 84px);
+  overflow: auto;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.file-tree__title {
+  padding: 2px 6px 8px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.4px;
+}
+
+.tree-nav {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tree-nav .tree-nav {
+  padding-left: 12px;
+}
+
+.tree-nav__row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 3px 6px;
+  border-radius: var(--radius);
+  color: var(--fg);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.tree-nav__row:hover {
+  background: var(--bg-soft);
+  text-decoration: none;
+}
+
+.tree-nav__row--active {
+  background: var(--bg-soft);
+  font-weight: 600;
+}
+
+summary.tree-nav__row {
+  list-style: none;
+  cursor: pointer;
+}
+
+summary.tree-nav__row::-webkit-details-marker {
+  display: none;
+}
+
+.tree-nav__chevron {
+  display: inline-flex;
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+  transition: transform 0.12s ease;
+}
+
+.tree-nav__dir[open] > summary .tree-nav__chevron {
+  transform: rotate(90deg);
+}
+
+.tree-nav__icon {
+  display: inline-flex;
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+}
+
+.tree-nav__icon--dir {
+  color: var(--icon-folder);
+}
+
+.tree-nav__icon--file {
+  color: var(--muted);
+}
+
+/* 参考 GitHub：目录展开后换成开口的文件夹图标，收起时用闭合图标。 */
+.tree-nav__icon--open {
+  display: none;
+}
+
+.tree-nav__dir[open] > summary .tree-nav__icon--closed {
+  display: none;
+}
+
+.tree-nav__dir[open] > summary .tree-nav__icon--open {
+  display: inline-flex;
+}
+
+.tree-nav__name {
+  min-width: 0;
+  overflow: hidden;
+  color: inherit;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .breadcrumbs {
   display: flex;
   flex-wrap: wrap;
@@ -1418,6 +1544,17 @@ pre {
 .gate-error {
   margin-top: 14px;
   color: var(--danger);
+}
+
+@media (max-width: 900px) {
+  /* 窄屏隐藏文件树，与 GitHub 一致，只保留当前目录内容。 */
+  .repo-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .file-tree {
+    display: none;
+  }
 }
 
 @media (max-width: 640px) {

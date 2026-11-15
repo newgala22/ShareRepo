@@ -24,6 +24,8 @@ type pageData struct {
 	VisitPing string
 	// AssetVersion 是静态资源的版本号，用于避免浏览器沿用旧缓存。
 	AssetVersion string
+	// BodyClass 是附加到 body 的页面级样式类，用于调整页面宽度等布局。
+	BodyClass string
 }
 
 type dashboardData struct {

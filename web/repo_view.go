@@ -106,6 +106,16 @@ type treeEntryView struct {
 	WhenISO    string
 }
 
+// fileTreeNode 是代码页左侧文件树的节点，目录节点附带展开后的子节点。
+type fileTreeNode struct {
+	Name     string
+	Link     string
+	IsDir    bool
+	Active   bool
+	Open     bool
+	Children []fileTreeNode
+}
+
 // latestCommitView 展示代码页顶部的最新提交摘要与提交总数。
 type latestCommitView struct {
 	Subject       string
@@ -131,15 +141,16 @@ type fileViewData struct {
 
 type treePageData struct {
 	pageData
-	Header  repoHeader
-	Crumbs  []crumb
-	Entries []treeEntryView
-	Latest  *latestCommitView
-	File    *fileViewData
-	Readme  template.HTML
-	Empty   bool
-	IsOwner bool
-	PushURL string
+	Header   repoHeader
+	Crumbs   []crumb
+	Entries  []treeEntryView
+	Latest   *latestCommitView
+	File     *fileViewData
+	Readme   template.HTML
+	FileTree []fileTreeNode
+	Empty    bool
+	IsOwner  bool
+	PushURL  string
 }
 
 type commitRow struct {
@@ -296,6 +307,7 @@ func (s *Server) renderTree(w http.ResponseWriter, r *http.Request, v *viewer, i
 	}
 
 	d.pageData = s.newPage(r, repo.Name)
+	d.BodyClass = "repo-page"
 	d.VisitPing = view.VisitPing
 	d.Header = view.header(repo, ref, "code")
 	if err != nil {
@@ -317,6 +329,13 @@ func (s *Server) renderTree(w http.ResponseWriter, r *http.Request, v *viewer, i
 			Link:          view.commitLink(info.Hash),
 			CommitCount:   count,
 			CommitsLink:   view.commitsLink(ref, 0),
+		}
+	}
+
+	// 进入目录或打开文件后，左侧展示完整文件树并展开当前路径所在分支。
+	if path != "" {
+		if tree, err := gitread.WalkTree(commit); err == nil {
+			d.FileTree = buildFileTree(tree, view, ref, path)
 		}
 	}
 
@@ -695,6 +714,36 @@ func buildCrumbs(repo *store.Repo, view *repoView, ref, path string) []crumb {
 		crumbs = append(crumbs, crumb{Name: part, Link: view.treeLink(ref, acc)})
 	}
 	return crumbs
+}
+
+// buildFileTree 把深度优先的完整文件树转换为侧栏节点，
+// 并展开当前路径本身及其所有祖先目录。
+func buildFileTree(entries []gitread.Entry, view *repoView, ref, current string) []fileTreeNode {
+	i := 0
+	return buildFileTreeLevel(entries, &i, "", view, ref, current)
+}
+
+func buildFileTreeLevel(entries []gitread.Entry, idx *int, parent string, view *repoView, ref, current string) []fileTreeNode {
+	var nodes []fileTreeNode
+	for *idx < len(entries) {
+		e := entries[*idx]
+		if parentPath(e.Path) != parent {
+			break
+		}
+		*idx = *idx + 1
+		node := fileTreeNode{
+			Name:   e.Name,
+			Link:   view.treeLink(ref, e.Path),
+			IsDir:  e.IsDir,
+			Active: e.Path == current,
+			Open:   e.IsDir && (e.Path == current || strings.HasPrefix(current, e.Path+"/")),
+		}
+		if e.IsDir {
+			node.Children = buildFileTreeLevel(entries, idx, e.Path, view, ref, current)
+		}
+		nodes = append(nodes, node)
+	}
+	return nodes
 }
 
 // isMarkdownFile 判断路径是否是可渲染的 Markdown 文件。
