@@ -384,6 +384,35 @@ pre {
   font-size: 20px;
 }
 
+/* 仓库名保持标题色，仅通过悬停下划线提示可点击。 */
+.repo-title__name {
+  color: inherit;
+}
+
+/* GitHub 风格的仓库页顶部：用户名不加粗，仓库名前带锁并加粗。 */
+.repo-crumb {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 16px;
+}
+
+.repo-crumb__owner {
+  color: var(--fg);
+  font-weight: 400;
+}
+
+.repo-crumb__name {
+  color: var(--fg);
+  font-weight: 600;
+}
+
+.page-head .page-title {
+  margin: 16px 0;
+  font-size: 24px;
+  font-weight: 400;
+}
+
 .sep {
   color: var(--muted);
 }
@@ -1233,6 +1262,63 @@ summary.tree-nav__row::-webkit-details-marker {
   max-width: 100%;
 }
 
+.commit-day {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  column-gap: 8px;
+  padding-bottom: 24px;
+}
+
+/* 左侧时间轴：图标之间用灰色竖线连成一条通路。 */
+.commit-day__rail {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  color: var(--muted);
+}
+
+.commit-day__rail::before {
+  content: "";
+  position: absolute;
+  top: 10px;
+  bottom: -34px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--border);
+}
+
+/* 最后一个日期组的竖线止于面板下边沿，不再向下延伸。 */
+.commit-day:last-of-type .commit-day__rail::before {
+  bottom: 0;
+}
+
+.commit-day__icon {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--bg);
+}
+
+.commit-day__body {
+  min-width: 0;
+}
+
+.commit-day__title {
+  margin: 0 0 8px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  color: var(--fg);
+}
+
+.commit-day .panel {
+  margin-bottom: 0;
+}
+
 .commit-list {
   padding: 0 18px;
 }
@@ -1250,15 +1336,45 @@ summary.tree-nav__row::-webkit-details-marker {
   border-bottom: 0;
 }
 
+/* 提交标题使用正文色，避免整行链接呈现为主题绿色。 */
+.commit-main a {
+  color: var(--fg);
+}
+
 .commit-sha {
   font-family: var(--mono);
   font-size: 12px;
+  color: var(--muted);
 }
 
-.pager {
+/* 分页沿用 GitHub 的文字链接样式：居中的浅色禁用态与蓝色可点链接。 */
+.paginate {
   display: flex;
-  justify-content: space-between;
-  margin-top: 12px;
+  justify-content: center;
+  align-items: center;
+  gap: 20px;
+  margin-top: 16px;
+}
+
+.paginate__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 14px;
+  color: var(--link);
+}
+
+.paginate__link:hover {
+  text-decoration: underline;
+}
+
+.paginate__link--disabled {
+  color: var(--muted);
+  cursor: default;
+}
+
+.paginate__link--disabled:hover {
+  text-decoration: none;
 }
 
 .commit-head {

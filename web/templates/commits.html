@@ -4,21 +4,55 @@
 {{if .Empty}}
 <div class="notice">还没有提交记录。</div>
 {{else}}
-<section class="panel commit-list">
-  {{range .Commits}}
-  <div class="commit-row">
-    <div class="commit-main">
-      <a href="{{.Link}}">{{.Subject}}</a>
-      <div class="muted small">{{.Author}} · {{.When}}</div>
-    </div>
-    <a class="commit-sha" href="{{.Link}}">{{.Short}}</a>
+{{range .Days}}
+<section class="commit-day">
+  <div class="commit-day__rail" aria-hidden="true">
+    <span class="commit-day__icon">
+      <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor">
+        <path d="M11.93 8.5a4.002 4.002 0 0 1-7.86 0H.75a.75.75 0 0 1 0-1.5h3.32a4.002 4.002 0 0 1 7.86 0h3.32a.75.75 0 0 1 0 1.5Zm-1.43-.75a2.5 2.5 0 1 0-5 0 2.5 2.5 0 0 0 5 0Z"></path>
+      </svg>
+    </span>
   </div>
-  {{end}}
+  <div class="commit-day__body">
+    <h2 class="commit-day__title">{{.Label}}</h2>
+    <div class="panel commit-list">
+      {{range .Commits}}
+      <div class="commit-row">
+        <div class="commit-main">
+          <a href="{{.Link}}">{{.Subject}}</a>
+          <div class="muted small">{{.Author}} · <time datetime="{{.WhenISO}}" title="{{.When}}">{{.WhenRel}}</time></div>
+        </div>
+        <a class="commit-sha" href="{{.Link}}">{{.Short}}</a>
+      </div>
+      {{end}}
+    </div>
+  </div>
 </section>
+{{end}}
 
-<nav class="pager">
-  {{if .PrevLink}}<a class="btn btn--ghost btn--sm" href="{{.PrevLink}}">上一页</a>{{else}}<span></span>{{end}}
-  {{if .NextLink}}<a class="btn btn--ghost btn--sm" href="{{.NextLink}}">下一页</a>{{end}}
+<nav class="paginate" aria-label="分页">
+  {{if .PrevLink}}
+  <a class="paginate__link" rel="prev" href="{{.PrevLink}}">
+    <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true">
+      <path d="M9.78 12.78a.75.75 0 0 1-1.06 0L4.47 8.53a.75.75 0 0 1 0-1.06l4.25-4.25a.751.751 0 0 1 1.06 1.06L6.06 8l3.72 3.72a.75.75 0 0 1 0 1.06Z"></path>
+    </svg>上一页
+  </a>
+  {{else}}
+  <span class="paginate__link paginate__link--disabled">
+    <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true">
+      <path d="M9.78 12.78a.75.75 0 0 1-1.06 0L4.47 8.53a.75.75 0 0 1 0-1.06l4.25-4.25a.751.751 0 0 1 1.06 1.06L6.06 8l3.72 3.72a.75.75 0 0 1 0 1.06Z"></path>
+    </svg>上一页
+  </span>
+  {{end}}
+  {{if .NextLink}}
+  <a class="paginate__link" rel="next" href="{{.NextLink}}">下一页<svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true">
+      <path d="M6.22 3.22a.75.75 0 0 1 1.06 0l4.25 4.25a.75.75 0 0 1 0 1.06l-4.25 4.25a.751.751 0 0 1-1.06-1.06L9.94 8 6.22 4.28a.75.75 0 0 1 0-1.06Z"></path>
+    </svg></a>
+  {{else}}
+  <span class="paginate__link paginate__link--disabled">下一页<svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true">
+      <path d="M6.22 3.22a.75.75 0 0 1 1.06 0l4.25 4.25a.75.75 0 0 1 0 1.06l-4.25 4.25a.751.751 0 0 1-1.06-1.06L9.94 8 6.22 4.28a.75.75 0 0 1 0-1.06Z"></path>
+    </svg></span>
+  {{end}}
 </nav>
 {{end}}
 {{end}}

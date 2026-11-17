@@ -87,7 +87,9 @@ type repoHeader struct {
 	Name      string
 	BasePath  string
 	Ref       string
-	Branches  []branchSelectItem
+	// Title 非空时按 GitHub 的仓库页样式渲染面包屑与大标题。
+	Title    string
+	Branches []branchSelectItem
 }
 
 // branchSelectItem 是分支选择器中的一项，Link 指向该分支在当前页签下的地址。
@@ -167,14 +169,22 @@ type commitRow struct {
 	Subject string
 	Author  string
 	When    string
+	WhenRel string
+	WhenISO string
 	Short   string
 	Link    string
+}
+
+// commitDay 是按提交日期分组后的一组提交。
+type commitDay struct {
+	Label   string
+	Commits []commitRow
 }
 
 type commitsPageData struct {
 	pageData
 	Header   repoHeader
-	Commits  []commitRow
+	Days     []commitDay
 	PrevLink string
 	NextLink string
 	Empty    bool
@@ -473,6 +483,7 @@ func (s *Server) renderCommits(w http.ResponseWriter, r *http.Request, v *viewer
 		pageData: s.newPage(r, repo.Name+" 提交"),
 		Header:   view.header(repo, ref, "commits"),
 	}
+	d.Header.Title = "Commits"
 	d.VisitPing = view.VisitPing
 
 	gr, err := gitread.Open(view.RepoPath)
@@ -487,15 +498,31 @@ func (s *Server) renderCommits(w http.ResponseWriter, r *http.Request, v *viewer
 		return
 	}
 
+	// 按提交日期分组，同一天的提交合并到同一组；日期键使用提交自带的时区。
+	var days []commitDay
+	dayIndex := make(map[string]int)
 	for _, c := range commits {
-		d.Commits = append(d.Commits, commitRow{
+		row := commitRow{
 			Subject: c.Subject,
 			Author:  c.Author,
 			When:    c.When.Format("2006-01-02 15:04"),
+			WhenRel: relativeTime(c.When),
+			WhenISO: c.When.Format(time.RFC3339),
 			Short:   c.Short,
 			Link:    view.commitLink(c.Hash),
+		}
+		key := c.When.Format("2006-01-02")
+		if i, ok := dayIndex[key]; ok {
+			days[i].Commits = append(days[i].Commits, row)
+			continue
+		}
+		dayIndex[key] = len(days)
+		days = append(days, commitDay{
+			Label:   c.When.Format("2006年1月2日"),
+			Commits: []commitRow{row},
 		})
 	}
+	d.Days = days
 	if page > 0 {
 		d.PrevLink = view.commitsLink(ref, page-1)
 	}
@@ -691,7 +718,8 @@ func (v *repoView) commitsLink(ref string, page int) string {
 	}
 	link := v.BasePath + "/commits/" + url.PathEscape(ref)
 	if page > 0 {
-		link += "?page=" + strconv.Itoa(page)
+		// 第一页不带参数，其余页码从 2 开始，与 GitHub 的地址保持一致。
+		link += "?page=" + strconv.Itoa(page+1)
 	}
 	return link
 }
@@ -1273,12 +1301,13 @@ func resolveImageSrc(dest []byte, view *repoView, ref string) []byte {
 	return []byte(view.rawLink(ref, p))
 }
 
+// parsePage 解析 ?page= 参数，页码与 GitHub 一样从 1 开始，返回内部从 0 开始的序号。
 func parsePage(raw string) int {
-	page, err := strconv.Atoi(raw)
-	if err != nil || page < 0 || page > 10000 {
+	page, err := strconv.Atoi(strings.TrimSpace(raw))
+	if err != nil || page < 1 || page > 10000 {
 		return 0
 	}
-	return page
+	return page - 1
 }
 
 // cleanRepoPath 清理用户传入的仓库内路径：去掉首尾斜杠、空段与 "."，遇到 ".." 直接拒绝。

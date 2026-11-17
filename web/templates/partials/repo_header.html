@@ -1,10 +1,19 @@
 {{define "repo_header"}}
 <div class="page-head">
+  {{if .Title}}
+  <div class="repo-crumb">
+    {{if .OwnerLink}}<a class="repo-crumb__owner" href="{{.OwnerLink}}">{{.Owner}}</a>{{else}}<span class="repo-crumb__owner">{{.Owner}}</span>{{end}}
+    <span class="sep">/</span>
+    <a class="repo-crumb__name" href="{{.BasePath}}">{{.Name}}</a>
+  </div>
+  <h1 class="page-title">{{.Title}}</h1>
+  {{else}}
   <h1 class="repo-title">
     {{if .OwnerLink}}<a href="{{.OwnerLink}}">{{.Owner}}</a>{{else}}<span>{{.Owner}}</span>{{end}}
     <span class="sep">/</span>
-    <span>{{.Name}}</span>
+    <a class="repo-title__name" href="{{.BasePath}}">{{.Name}}</a>
   </h1>
+  {{end}}
   <div class="repo-bar">
     {{if .Branches}}
     <details class="menu branch-select">
