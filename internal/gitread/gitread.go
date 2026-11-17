@@ -82,6 +82,25 @@ func DefaultBranch(repo *git.Repository, want string) string {
 	return want
 }
 
+// Branches 返回仓库的本地分支名，按名称不区分大小写排序。
+func Branches(repo *git.Repository) []string {
+	branches, err := repo.Branches()
+	if err != nil {
+		return nil
+	}
+	var names []string
+	_ = branches.ForEach(func(ref *plumbing.Reference) error {
+		if ref.Name().IsBranch() {
+			names = append(names, ref.Name().Short())
+		}
+		return nil
+	})
+	sort.Slice(names, func(i, j int) bool {
+		return strings.ToLower(names[i]) < strings.ToLower(names[j])
+	})
+	return names
+}
+
 // DirEntries 列出指定目录下的条目，目录优先并按名称不区分大小写排序。
 func DirEntries(repo *git.Repository, commit *object.Commit, dir string) ([]Entry, error) {
 	tree, err := commit.Tree()
@@ -319,6 +338,22 @@ func LastCommits(ctx context.Context, repoDir, commitHash string, paths []string
 		}
 	}
 	return found, scanner.Err()
+}
+
+// LatestCommitInPath 返回指定路径（目录或文件）最近一次改动的提交；
+// path 为空表示仓库根目录，直接返回当前 commit。
+func LatestCommitInPath(ctx context.Context, repoDir string, commit *object.Commit, path string) (CommitInfo, error) {
+	if path == "" {
+		return commitInfo(commit), nil
+	}
+	found, err := LastCommits(ctx, repoDir, commit.Hash.String(), []string{path})
+	if err != nil {
+		return CommitInfo{}, err
+	}
+	if info, ok := found[path]; ok {
+		return info, nil
+	}
+	return CommitInfo{}, ErrNotFound
 }
 
 // parseLogLine 解析 "%H%x1f%at%x1f%an%x1f%s" 格式的一行日志。

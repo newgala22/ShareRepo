@@ -5,6 +5,7 @@
   --bg-inset: #f6f8fa;
   --fg: #1f2328;
   --muted: #656d76;
+  --link: #0969da;
   --border: #d0d7de;
   --diff-add-bg: #e6ffec;
   --diff-del-bg: #ffebe9;
@@ -40,6 +41,7 @@
     --bg-inset: #161b22;
     --fg: #e6edf3;
     --muted: #8b949e;
+    --link: #4493f8;
     --border: #30363d;
     --diff-add-bg: rgba(46, 160, 67, 0.15);
     --diff-del-bg: rgba(248, 81, 73, 0.1);
@@ -72,6 +74,7 @@
   --bg-inset: #161b22;
   --fg: #e6edf3;
   --muted: #8b949e;
+  --link: #4493f8;
   --border: #30363d;
   --diff-add-bg: rgba(46, 160, 67, 0.15);
   --diff-del-bg: rgba(248, 81, 73, 0.1);
@@ -592,28 +595,76 @@ pre {
   border-bottom: 0;
 }
 
-.tabs {
+/* 分支选择器与分支数量按钮同一行，靠左排列。 */
+.repo-bar {
   display: flex;
-  gap: 4px;
+  align-items: center;
+  gap: 8px;
   margin-top: 12px;
 }
 
-.tab {
-  padding: 5px 12px;
-  border: 1px solid transparent;
-  border-radius: var(--radius) var(--radius) 0 0;
-  color: var(--muted);
+.branch-select {
+  margin-bottom: 0;
 }
 
-.tab:hover {
-  text-decoration: none;
-  color: var(--fg);
-}
-
-.tab--active {
-  color: var(--fg);
-  border-color: var(--border);
+.branch-select > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
   background: var(--bg-soft);
+  color: var(--fg);
+  cursor: pointer;
+}
+
+.branch-select__name {
+  font-weight: 600;
+}
+
+.branch-select[open] .branch-select__chevron {
+  transform: rotate(180deg);
+}
+
+.branch-select__panel {
+  min-width: 200px;
+  max-height: 320px;
+  overflow: auto;
+}
+
+.branch-select__title {
+  padding: 6px 10px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.branch-select__item {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.branch-select__item--active {
+  background: var(--bg-soft);
+  font-weight: 600;
+}
+
+/* 分支数量按钮：样式参考 GitHub 的分支计数入口，点击展开分支列表。 */
+.branch-count {
+  padding: 5px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-soft);
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.branch-count:hover,
+.branch-count:focus-visible {
+  color: var(--fg);
+  background: var(--bg);
 }
 
 /* 代码页布局参考 GitHub：左侧固定文件树，右侧展示当前目录内容或文件。
@@ -748,7 +799,32 @@ summary.tree-nav__row::-webkit-details-marker {
   align-items: center;
   gap: 6px;
   margin-bottom: 12px;
-  font-size: 13px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--link);
+}
+
+.breadcrumbs a {
+  color: var(--link);
+}
+
+.breadcrumbs .sep {
+  color: var(--link);
+}
+
+/* 仓库名加粗放大，当前所在文件/目录用正文黑色加粗。 */
+.breadcrumbs__repo {
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.breadcrumbs a.breadcrumbs__current {
+  color: var(--fg);
+  font-weight: 700;
+}
+
+.breadcrumbs a.breadcrumbs__current:hover {
+  color: var(--fg);
 }
 
 .file-list {
@@ -756,6 +832,27 @@ summary.tree-nav__row::-webkit-details-marker {
   border-radius: var(--radius);
   margin-bottom: 16px;
   overflow: hidden;
+}
+
+.file-list__head {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) minmax(0, 1.1fr) 104px;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-soft);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.file-list__head-name {
+  grid-column: 1 / 3;
+}
+
+.file-list__head-date {
+  text-align: right;
 }
 
 .file-row {
@@ -1578,10 +1675,12 @@ summary.tree-nav__row::-webkit-details-marker {
     width: 100%;
   }
 
+  .file-list__head,
   .file-row {
     grid-template-columns: 16px minmax(0, 1fr) auto;
   }
 
+  .file-list__head-commit,
   .file-commit {
     display: none;
   }

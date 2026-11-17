@@ -82,18 +82,27 @@ type viewer struct {
 }
 
 type repoHeader struct {
-	Owner         string
-	OwnerLink     string
-	Name          string
-	BasePath      string
-	Ref           string
-	DefaultBranch string
-	Active        string
+	Owner     string
+	OwnerLink string
+	Name      string
+	BasePath  string
+	Ref       string
+	Branches  []branchSelectItem
 }
 
+// branchSelectItem 是分支选择器中的一项，Link 指向该分支在当前页签下的地址。
+type branchSelectItem struct {
+	Name   string
+	Link   string
+	Active bool
+}
+
+// crumb 是文件路径面包屑的一段；Repo 标记仓库名，Current 标记当前所在路径。
 type crumb struct {
-	Name string
-	Link string
+	Name    string
+	Link    string
+	Repo    bool
+	Current bool
 }
 
 type treeEntryView struct {
@@ -141,16 +150,17 @@ type fileViewData struct {
 
 type treePageData struct {
 	pageData
-	Header   repoHeader
-	Crumbs   []crumb
-	Entries  []treeEntryView
-	Latest   *latestCommitView
-	File     *fileViewData
-	Readme   template.HTML
-	FileTree []fileTreeNode
-	Empty    bool
-	IsOwner  bool
-	PushURL  string
+	Header     repoHeader
+	Crumbs     []crumb
+	ParentLink string
+	Entries    []treeEntryView
+	Latest     *latestCommitView
+	File       *fileViewData
+	Readme     template.HTML
+	FileTree   []fileTreeNode
+	Empty      bool
+	IsOwner    bool
+	PushURL    string
 }
 
 type commitRow struct {
@@ -317,7 +327,8 @@ func (s *Server) renderTree(w http.ResponseWriter, r *http.Request, v *viewer, i
 		return
 	}
 
-	if info, err := gitread.Commit(gr, commit.Hash.String()); err == nil {
+	// 顶部提交栏展示当前浏览路径最近的一次提交，而不是整个分支的最新提交。
+	if info, err := gitread.LatestCommitInPath(r.Context(), view.RepoPath, commit, path); err == nil {
 		count, _ := gitread.CommitCount(r.Context(), view.RepoPath, commit.Hash.String())
 		d.Latest = &latestCommitView{
 			Subject:       info.Subject,
@@ -361,6 +372,10 @@ func (s *Server) renderTree(w http.ResponseWriter, r *http.Request, v *viewer, i
 			d.Entries = append(d.Entries, entry)
 		}
 		d.Crumbs = buildCrumbs(repo, view, ref, path)
+		if path != "" {
+			// 在目录列表顶部提供「上一级目录」入口。
+			d.ParentLink = view.treeLink(ref, parentPath(path))
+		}
 		if path == "" {
 			if content, ok := readmeContent(gr, commit, entries); ok {
 				d.Readme = renderMarkdown(content, view, ref)
@@ -686,22 +701,33 @@ func (v *repoView) header(repo *store.Repo, ref, active string) repoHeader {
 		ref = v.DefaultBranch
 	}
 	h := repoHeader{
-		Owner:         repo.OwnerUsername,
-		Name:          repo.Name,
-		BasePath:      v.BasePath,
-		Ref:           ref,
-		DefaultBranch: v.DefaultBranch,
-		Active:        active,
+		Owner:    repo.OwnerUsername,
+		Name:     repo.Name,
+		BasePath: v.BasePath,
+		Ref:      ref,
 	}
 	if v.OwnerOnly {
 		h.OwnerLink = "/" + url.PathEscape(repo.OwnerUsername)
+	}
+	if gr, err := gitread.Open(v.RepoPath); err == nil {
+		for _, name := range gitread.Branches(gr) {
+			link := v.treeLink(name, "")
+			if active == "commits" {
+				link = v.commitsLink(name, 0)
+			}
+			h.Branches = append(h.Branches, branchSelectItem{
+				Name:   name,
+				Link:   link,
+				Active: name == ref,
+			})
+		}
 	}
 	return h
 }
 
 // buildCrumbs 根据当前路径逐级生成面包屑导航。
 func buildCrumbs(repo *store.Repo, view *repoView, ref, path string) []crumb {
-	crumbs := []crumb{{Name: repo.Name, Link: view.treeLink(ref, "")}}
+	crumbs := []crumb{{Name: repo.Name, Link: view.treeLink(ref, ""), Repo: true}}
 	if path == "" {
 		return crumbs
 	}
@@ -713,6 +739,7 @@ func buildCrumbs(repo *store.Repo, view *repoView, ref, path string) []crumb {
 		acc = joinPath(acc, part)
 		crumbs = append(crumbs, crumb{Name: part, Link: view.treeLink(ref, acc)})
 	}
+	crumbs[len(crumbs)-1].Current = true
 	return crumbs
 }
 

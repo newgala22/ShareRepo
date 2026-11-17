@@ -55,6 +55,26 @@
     }
   });
 
+  // 分支数量按钮点击时展开/收起分支选择器；捕获阶段先处理并阻止冒泡，
+  // 避免刚打开就被「点击外部关闭菜单」的逻辑收起。
+  document.addEventListener(
+    "click",
+    function (ev) {
+      var btn = ev.target.closest ? ev.target.closest("[data-branch-toggle]") : null;
+      if (!btn) {
+        return;
+      }
+      var select = document.querySelector(btn.getAttribute("data-branch-toggle"));
+      if (!select) {
+        return;
+      }
+      ev.preventDefault();
+      ev.stopPropagation();
+      select.open = !select.open;
+    },
+    true
+  );
+
   function closeMenus() {
     var menus = document.querySelectorAll(".menu[open]");
     for (var i = 0; i < menus.length; i++) {

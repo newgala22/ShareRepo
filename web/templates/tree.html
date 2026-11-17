@@ -67,7 +67,7 @@ git push sharerepo main</pre>
   <div class="repo-content">
     <nav class="breadcrumbs">
       {{range .Crumbs}}
-      <a href="{{.Link}}">{{.Name}}</a>
+      <a href="{{.Link}}" class="breadcrumbs__link{{if .Repo}} breadcrumbs__repo{{end}}{{if .Current}} breadcrumbs__current{{end}}">{{.Name}}</a>
       <span class="sep">/</span>
       {{end}}
     </nav>
@@ -95,6 +95,23 @@ git push sharerepo main</pre>
 
     {{if .Entries}}
     <div class="file-list">
+      <div class="file-list__head">
+        <span class="file-list__head-name">Name</span>
+        <span class="file-list__head-commit">Last commit message</span>
+        <span class="file-list__head-date">Last commit date</span>
+      </div>
+      {{if .ParentLink}}
+      <div class="file-row">
+        <span class="file-icon file-icon--dir" aria-hidden="true">
+          <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor">
+            <path d="M1.75 1A1.75 1.75 0 0 0 0 2.75v10.5C0 14.216.784 15 1.75 15h12.5A1.75 1.75 0 0 0 16 13.25v-8.5A1.75 1.75 0 0 0 14.25 3H7.5a.25.25 0 0 1-.2-.1l-.9-1.2C6.07 1.26 5.55 1 5 1H1.75Z"></path>
+          </svg>
+        </span>
+        <a class="file-name" href="{{.ParentLink}}" title="上一级目录">..</a>
+        <span class="file-commit"></span>
+        <time class="file-when"></time>
+      </div>
+      {{end}}
       {{range .Entries}}
       <div class="file-row">
         <span class="file-icon {{if .IsDir}}file-icon--dir{{else}}file-icon--file{{end}}" aria-hidden="true">

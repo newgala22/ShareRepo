@@ -5,11 +5,28 @@
     <span class="sep">/</span>
     <span>{{.Name}}</span>
   </h1>
-  <nav class="tabs">
-    <a class="tab {{if eq .Active "code"}}tab--active{{end}}"
-       href="{{.BasePath}}/tree/{{.DefaultBranch}}">代码</a>
-    <a class="tab {{if eq .Active "commits"}}tab--active{{end}}"
-       href="{{.BasePath}}/commits/{{.DefaultBranch}}">提交</a>
-  </nav>
+  <div class="repo-bar">
+    {{if .Branches}}
+    <details class="menu branch-select">
+      <summary class="branch-select__summary" title="切换分支">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true">
+          <path d="M9.5 3.25a2.25 2.25 0 1 1 3 2.122V6A2.5 2.5 0 0 1 10 8.5H6a1 1 0 0 0-1 1v1.128a2.251 2.251 0 1 1-1.5 0V5.372a2.25 2.25 0 1 1 1.5 0v1.836A2.493 2.493 0 0 1 6 7h4a1 1 0 0 0 1-1v-.628A2.25 2.25 0 0 1 9.5 3.25Zm-6 0a.75.75 0 1 0 1.5 0 .75.75 0 0 0-1.5 0Zm8.25-.75a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5ZM4.25 12a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Z"></path>
+        </svg>
+        <span class="branch-select__name">{{.Ref}}</span>
+        <svg class="branch-select__chevron" viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true">
+          <path d="M4.427 7.427l3.396 3.396a.25.25 0 0 0 .354 0l3.396-3.396A.25.25 0 0 0 11.396 7H4.604a.25.25 0 0 0-.177.427Z"></path>
+        </svg>
+      </summary>
+      <div class="menu__panel branch-select__panel">
+        <div class="branch-select__title">分支</div>
+        {{range .Branches}}
+        <a class="menu__item branch-select__item{{if .Active}} branch-select__item--active{{end}}" href="{{.Link}}">{{.Name}}</a>
+        {{end}}
+      </div>
+    </details>
+    <button class="branch-count" type="button" data-branch-toggle=".branch-select"
+            aria-label="共 {{len .Branches}} 个分支，查看全部分支">{{len .Branches}} 个分支</button>
+    {{end}}
+  </div>
 </div>
 {{end}}
