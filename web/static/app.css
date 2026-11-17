@@ -113,7 +113,7 @@ body {
 }
 
 a {
-  color: var(--accent);
+  color: var(--link);
   text-decoration: none;
 }
 
@@ -405,6 +405,20 @@ pre {
 .repo-crumb__name {
   color: var(--fg);
   font-weight: 600;
+}
+
+/* GitHub 风格的仓库可见性标签：圆角胶囊、细边框、弱化文字。 */
+.repo-visibility {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 7px;
+  border: 1px solid var(--border);
+  border-radius: 2em;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+  margin-left: 4px;
 }
 
 .page-head .page-title {
@@ -914,7 +928,7 @@ summary.tree-nav__row::-webkit-details-marker {
 }
 
 .file-name:hover {
-  color: var(--accent);
+  color: var(--link);
 }
 
 .file-name,
@@ -991,7 +1005,7 @@ summary.tree-nav__row::-webkit-details-marker {
 }
 
 .commit-bar-subject:hover {
-  color: var(--accent);
+  color: var(--link);
 }
 
 .commit-bar-meta {
@@ -1010,7 +1024,7 @@ summary.tree-nav__row::-webkit-details-marker {
 }
 
 .commit-bar-sha:hover {
-  color: var(--accent);
+  color: var(--link);
 }
 
 .commit-count {

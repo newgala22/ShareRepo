@@ -88,7 +88,9 @@ type repoHeader struct {
 	BasePath  string
 	Ref       string
 	// Title 非空时按 GitHub 的仓库页样式渲染面包屑与大标题。
-	Title    string
+	Title string
+	// Public 表示仓库存在有效的无密码分享链接，用于展示 Public/Private 标签。
+	Public   bool
 	Branches []branchSelectItem
 }
 
@@ -329,7 +331,7 @@ func (s *Server) renderTree(w http.ResponseWriter, r *http.Request, v *viewer, i
 	d.pageData = s.newPage(r, repo.Name)
 	d.BodyClass = "repo-page"
 	d.VisitPing = view.VisitPing
-	d.Header = view.header(repo, ref, "code")
+	d.Header = view.header(repo, ref, "code", s.repoIsPublic(r.Context(), repo.ID))
 	if err != nil {
 		// An empty repository has no commits yet.
 		d.Empty = true
@@ -481,7 +483,7 @@ func (s *Server) renderCommits(w http.ResponseWriter, r *http.Request, v *viewer
 
 	d := commitsPageData{
 		pageData: s.newPage(r, repo.Name+" 提交"),
-		Header:   view.header(repo, ref, "commits"),
+		Header:   view.header(repo, ref, "commits", s.repoIsPublic(r.Context(), repo.ID)),
 	}
 	d.Header.Title = "Commits"
 	d.VisitPing = view.VisitPing
@@ -558,7 +560,7 @@ func (s *Server) renderCommit(w http.ResponseWriter, r *http.Request, v *viewer)
 
 	d := commitPageData{
 		pageData: s.newPage(r, commit.Subject),
-		Header:   view.header(repo, "", "commits"),
+		Header:   view.header(repo, "", "commits", s.repoIsPublic(r.Context(), repo.ID)),
 		Commit: commitRow{
 			Subject: commit.Subject,
 			Author:  commit.Author,
@@ -724,7 +726,7 @@ func (v *repoView) commitsLink(ref string, page int) string {
 	return link
 }
 
-func (v *repoView) header(repo *store.Repo, ref, active string) repoHeader {
+func (v *repoView) header(repo *store.Repo, ref, active string, public bool) repoHeader {
 	if ref == "" {
 		ref = v.DefaultBranch
 	}
@@ -733,6 +735,7 @@ func (v *repoView) header(repo *store.Repo, ref, active string) repoHeader {
 		Name:     repo.Name,
 		BasePath: v.BasePath,
 		Ref:      ref,
+		Public:   public,
 	}
 	if v.OwnerOnly {
 		h.OwnerLink = "/" + url.PathEscape(repo.OwnerUsername)

@@ -385,6 +385,21 @@ func passwordlessShare(shares []store.Share) *store.Share {
 	return nil
 }
 
+// repoIsPublic 判断仓库是否存在有效的无密码分享：未被撤销、未过期且无需密码即可访问。
+func (s *Server) repoIsPublic(ctx context.Context, repoID int64) bool {
+	shares, err := s.st.ListSharesByRepo(ctx, repoID)
+	if err != nil {
+		slog.Error("list shares", "repo_id", repoID, "err", err)
+		return false
+	}
+	for i := range shares {
+		if !shares[i].PasswordHash.Valid && shareActive(&shares[i]) {
+			return true
+		}
+	}
+	return false
+}
+
 // matchShare 在分享列表中按密码匹配，返回第一条命中的记录（列表按创建时间倒序）。
 func matchShare(shares []store.Share, password string) *store.Share {
 	for i := range shares {

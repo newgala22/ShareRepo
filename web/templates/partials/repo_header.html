@@ -5,6 +5,7 @@
     {{if .OwnerLink}}<a class="repo-crumb__owner" href="{{.OwnerLink}}">{{.Owner}}</a>{{else}}<span class="repo-crumb__owner">{{.Owner}}</span>{{end}}
     <span class="sep">/</span>
     <a class="repo-crumb__name" href="{{.BasePath}}">{{.Name}}</a>
+    <span class="repo-visibility">{{if .Public}}Public{{else}}Private{{end}}</span>
   </div>
   <h1 class="page-title">{{.Title}}</h1>
   {{else}}
@@ -12,6 +13,7 @@
     {{if .OwnerLink}}<a href="{{.OwnerLink}}">{{.Owner}}</a>{{else}}<span>{{.Owner}}</span>{{end}}
     <span class="sep">/</span>
     <a class="repo-title__name" href="{{.BasePath}}">{{.Name}}</a>
+    <span class="repo-visibility">{{if .Public}}Public{{else}}Private{{end}}</span>
   </h1>
   {{end}}
   <div class="repo-bar">
