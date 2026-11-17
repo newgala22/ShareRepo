@@ -57,7 +57,7 @@ git push sharerepo main</pre>
 {{end}}
 {{else}}
 
-<div class="repo-body{{if not .FileTree}} repo-body--full{{end}}">
+<div class="repo-body{{if .Aside}} repo-body--aside{{else if not .FileTree}} repo-body--full{{end}}">
   {{if .FileTree}}
   <aside class="file-tree">
     <div class="file-tree__title">文件</div>
@@ -155,9 +155,10 @@ git push sharerepo main</pre>
     {{end}}
 
     {{if .Readme}}
-    <section class="readme">{{.Readme}}</section>
+    <section class="readme" id="readme">{{.Readme}}</section>
     {{end}}
   </div>
+  {{if .Aside}}{{template "repo_aside" .Aside}}{{end}}
 </div>
 
 {{end}}

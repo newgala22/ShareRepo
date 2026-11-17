@@ -120,6 +120,15 @@ func migrate(conn *sql.DB) error {
 	// 早期版本升级后可能存在 password_enc 为空的带密码分享：这些记录的明文密码
 	// 已经不可恢复，但链接本身仍然有效（靠 password_hash 校验），因此保留而不删除，
 	// 控制台只是不再回显密码。绝不能在每次启动时清理数据。
+
+	// 仓库描述展示在代码页右侧 About 中，由所有者自行编辑。
+	if err := addColumn(conn, "repos", "description", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		return fmt.Errorf("migrate: %w", err)
+	}
+	// 仓库官网地址同样展示在 About 中，与 GitHub 的 Website 字段一致。
+	if err := addColumn(conn, "repos", "website", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		return fmt.Errorf("migrate: %w", err)
+	}
 	return nil
 }
 

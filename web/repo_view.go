@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"html/template"
 	"log/slog"
 	"mime"
@@ -11,11 +12,13 @@ import (
 	"net/url"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	chromahtml "github.com/alecthomas/chroma/v2/formatters/html"
+	enry "github.com/go-enry/go-enry/v2"
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing/object"
 	"github.com/microcosm-cc/bluemonday"
@@ -129,6 +132,48 @@ type fileTreeNode struct {
 	Children []fileTreeNode
 }
 
+// repoAside 是代码页右侧 GitHub 风格侧栏的数据。
+type repoAside struct {
+	Description      string
+	Website          string
+	WebsiteText      string
+	HasReadme        bool
+	License          string
+	LicenseLink      string
+	ActivityLink     string
+	Releases         []releaseItem
+	Contributors     []contributorItem
+	ContributorCount int
+	Languages        []languageItem
+	// RepoID、CSRF 与 CanEdit 供所有者就地编辑 About。
+	RepoID  int64
+	CSRF    string
+	CanEdit bool
+}
+
+// releaseItem 是侧栏 Releases 中的一个标签。
+type releaseItem struct {
+	Name   string
+	Link   string
+	When   string
+	Latest bool
+}
+
+// contributorItem 是侧栏 Contributors 中的一个头像占位。
+type contributorItem struct {
+	Name    string
+	Initial string
+}
+
+// languageItem 是侧栏 Languages 中的一种语言及其占比。
+type languageItem struct {
+	Name        string
+	Color       string
+	Percent     float64
+	Offset      float64
+	PercentText string
+}
+
 // latestCommitView 展示代码页顶部的最新提交摘要与提交总数。
 type latestCommitView struct {
 	Subject       string
@@ -162,6 +207,7 @@ type treePageData struct {
 	File       *fileViewData
 	Readme     template.HTML
 	FileTree   []fileTreeNode
+	Aside      *repoAside
 	Empty      bool
 	IsOwner    bool
 	PushURL    string
@@ -392,6 +438,10 @@ func (s *Server) renderTree(w http.ResponseWriter, r *http.Request, v *viewer, i
 			if content, ok := readmeContent(gr, commit, entries); ok {
 				d.Readme = renderMarkdown(content, view, ref)
 			}
+			// 仓库首页右侧展示 GitHub 风格的仓库概览。
+			d.Aside = buildRepoAside(r.Context(), repo, view, ref, gr, commit, entries)
+			d.Aside.CanEdit = isOwner
+			d.Aside.CSRF = d.CSRF
 		}
 	} else {
 		content, ferr := gitread.ReadFile(gr, commit, path)
@@ -754,6 +804,214 @@ func (v *repoView) header(repo *store.Repo, ref, active string, public bool) rep
 		}
 	}
 	return h
+}
+
+// 侧栏列表的长度上限，避免大仓库把代码首页撑得过长；协议文件只读取前 256 KB。
+// 语言列表与 GitHub 一致，只展示前 3 种，其余汇总为 Other。
+const (
+	maxAsideReleases     = 5
+	maxAsideContributors = 10
+	maxAsideLanguages    = 3
+	maxLicenseBytes      = 256 << 10
+)
+
+// buildRepoAside 汇总代码首页右侧的 About、Releases、Contributors 与 Languages 信息。
+func buildRepoAside(ctx context.Context, repo *store.Repo, view *repoView, ref string, gr *git.Repository, commit *object.Commit, entries []gitread.Entry) *repoAside {
+	aside := &repoAside{
+		Description:  repo.Description,
+		Website:      repo.Website,
+		WebsiteText:  displayWebsite(repo.Website),
+		ActivityLink: view.commitsLink(ref, 0),
+		RepoID:       repo.ID,
+	}
+
+	// README 用于 About 里的锚点链接，协议文件顺带识别具体类型。
+	for _, e := range entries {
+		if e.IsDir {
+			continue
+		}
+		name := strings.ToLower(e.Name)
+		if !aside.HasReadme && (name == "readme.md" || name == "readme.markdown") {
+			aside.HasReadme = true
+		}
+		if aside.License == "" && isLicenseFile(name) {
+			content, err := gitread.ReadFile(gr, commit, e.Path)
+			if err != nil {
+				continue
+			}
+			if len(content) > maxLicenseBytes {
+				content = content[:maxLicenseBytes]
+			}
+			license := detectLicense(content)
+			if license == "" {
+				license = "View license"
+			} else {
+				license += " license"
+			}
+			aside.License = license
+			aside.LicenseLink = view.treeLink(ref, e.Path)
+		}
+	}
+
+	for _, tag := range gitread.Tags(gr) {
+		if len(aside.Releases) >= maxAsideReleases {
+			break
+		}
+		aside.Releases = append(aside.Releases, releaseItem{
+			Name:   tag.Name,
+			Link:   view.treeLink(tag.Name, ""),
+			When:   relativeTime(tag.When),
+			Latest: len(aside.Releases) == 0,
+		})
+	}
+
+	contributors, err := gitread.Contributors(ctx, view.RepoPath, ref)
+	if err != nil {
+		slog.Error("list contributors", "repo", repo.Name, "err", err)
+	} else {
+		aside.ContributorCount = len(contributors)
+		for i, c := range contributors {
+			if i >= maxAsideContributors {
+				break
+			}
+			aside.Contributors = append(aside.Contributors, contributorItem{
+				Name:    c.Name,
+				Initial: authorInitial(c.Name),
+			})
+		}
+	}
+
+	aside.Languages = languageStats(commit)
+	return aside
+}
+
+// languageBytes 是语言占比统计的中间结果。
+type languageBytes struct {
+	name  string
+	bytes int64
+}
+
+// languageStats 用 Linguist 的实现（go-enry）统计语言占比，展示前 3 种，其余合并为 Other。
+func languageStats(commit *object.Commit) []languageItem {
+	bytesByLang, err := gitread.LanguageBytes(commit)
+	if err != nil {
+		slog.Error("detect languages", "err", err)
+		return nil
+	}
+	all := make([]languageBytes, 0, len(bytesByLang))
+	var total int64
+	for name, size := range bytesByLang {
+		all = append(all, languageBytes{name: name, bytes: size})
+		total += size
+	}
+	if total == 0 {
+		return nil
+	}
+	sort.Slice(all, func(i, j int) bool { return all[i].bytes > all[j].bytes })
+
+	var other int64
+	if len(all) > maxAsideLanguages {
+		for _, l := range all[maxAsideLanguages:] {
+			other += l.bytes
+		}
+		all = all[:maxAsideLanguages]
+	}
+	if other > 0 {
+		all = append(all, languageBytes{name: "Other", bytes: other})
+	}
+
+	items := make([]languageItem, 0, len(all))
+	var offset float64
+	for _, l := range all {
+		pct := float64(l.bytes) / float64(total) * 100
+		items = append(items, languageItem{
+			Name:        l.name,
+			Color:       languageColor(l.name),
+			Percent:     pct,
+			Offset:      offset,
+			PercentText: formatPercent(pct),
+		})
+		offset += pct
+	}
+	return items
+}
+
+// formatPercent 与 GitHub 一致：占比达到 10% 时取整，其余保留一位小数。
+func formatPercent(pct float64) string {
+	if pct >= 10 {
+		return fmt.Sprintf("%.0f%%", pct)
+	}
+	return fmt.Sprintf("%.1f%%", pct)
+}
+
+// languageColor 使用 Linguist 的语言配色；Other 用 GitHub 的浅灰。
+func languageColor(name string) string {
+	if name == "Other" {
+		return "#d0d7de"
+	}
+	return enry.GetColor(name)
+}
+
+// displayWebsite 去掉协议与末尾斜杠，用于 About 里的网站链接文案。
+func displayWebsite(raw string) string {
+	if raw == "" {
+		return ""
+	}
+	text := strings.TrimPrefix(raw, "https://")
+	text = strings.TrimPrefix(text, "http://")
+	return strings.TrimSuffix(text, "/")
+}
+
+// isLicenseFile 判断根目录文件是否是常见的许可证文件。
+func isLicenseFile(name string) bool {
+	switch name {
+	case "license", "license.md", "license.txt", "licence", "licence.md", "copying", "copying.txt":
+		return true
+	}
+	return strings.HasPrefix(name, "license-") || strings.HasPrefix(name, "license.")
+}
+
+// detectLicense 根据许可证正文识别常见协议；无法识别时返回空字符串。
+func detectLicense(content []byte) string {
+	text := strings.ToLower(string(content))
+	switch {
+	case strings.Contains(text, "gnu affero general public license"):
+		return "AGPL-3.0"
+	case strings.Contains(text, "gnu lesser general public license"):
+		if strings.Contains(text, "version 3") {
+			return "LGPL-3.0"
+		}
+		return "LGPL-2.1"
+	case strings.Contains(text, "gnu general public license"):
+		if strings.Contains(text, "version 3") {
+			return "GPL-3.0"
+		}
+		return "GPL-2.0"
+	case strings.Contains(text, "apache license") && strings.Contains(text, "version 2.0"):
+		return "Apache-2.0"
+	case strings.Contains(text, "mozilla public license version 2.0"):
+		return "MPL-2.0"
+	case strings.Contains(text, "eclipse public license") && strings.Contains(text, "2.0"):
+		return "EPL-2.0"
+	case strings.Contains(text, "mit license"),
+		strings.Contains(text, "permission is hereby granted, free of charge") && strings.Contains(text, "above copyright notice"):
+		return "MIT"
+	case strings.Contains(text, "redistribution and use in source and binary forms"):
+		if strings.Contains(text, "neither the name") {
+			return "BSD-3-Clause"
+		}
+		return "BSD-2-Clause"
+	case strings.Contains(text, "isc license"),
+		strings.Contains(text, "permission to use, copy, modify, and/or distribute this software"):
+		return "ISC"
+	case strings.Contains(text, "this is free and unencumbered software released into the public domain"):
+		return "Unlicense"
+	case strings.Contains(text, "boost software license"):
+		return "BSL-1.0"
+	case strings.Contains(text, "cc0 1.0"):
+		return "CC0-1.0"
+	}
+	return ""
 }
 
 // buildCrumbs 根据当前路径逐级生成面包屑导航。

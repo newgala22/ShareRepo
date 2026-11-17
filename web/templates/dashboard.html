@@ -15,14 +15,22 @@
   <p class="muted hint">只能使用小写字母、数字、点、下划线和连字符。</p>
 </section>
 
-<section class="panel">
+<section class="panel" id="repos">
   <h2>我的仓库</h2>
   {{if .Repos}}
   <ul class="repo-list">
     {{range .Repos}}
     <li>
-      <a href="/{{$.User.Username}}/{{.Name}}">{{.Name}}</a>
-      <span class="muted">{{.DefaultBranch}}</span>
+      <div class="repo-list__head">
+        <a href="/{{$.User.Username}}/{{.Name}}">{{.Name}}</a>
+        <span class="muted">{{.DefaultBranch}}</span>
+      </div>
+      <form class="repo-desc-form" method="post" action="/dashboard/repos/{{.ID}}/description">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <input class="input" type="text" name="description" value="{{.Description}}" maxlength="350"
+               placeholder="仓库描述（展示在仓库页右侧 About）">
+        <button class="btn btn--ghost btn--sm" type="submit">保存</button>
+      </form>
     </li>
     {{end}}
   </ul>

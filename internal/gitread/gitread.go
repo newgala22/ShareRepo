@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	enry "github.com/go-enry/go-enry/v2"
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/filemode"
@@ -37,6 +38,19 @@ type CommitInfo struct {
 	When    time.Time
 	Parents int
 	IsMerge bool
+}
+
+// TagInfo 是仓库中的一个标签及其指向提交的时间。
+type TagInfo struct {
+	Name string
+	When time.Time
+}
+
+// Contributor 是按提交数排序的贡献者。
+type Contributor struct {
+	Name    string
+	Email   string
+	Commits int
 }
 
 // Open 打开磁盘上的裸仓库。
@@ -175,6 +189,116 @@ func sortEntries(entries []Entry) {
 		}
 		return strings.ToLower(entries[i].Name) < strings.ToLower(entries[j].Name)
 	})
+}
+
+// languageSniffBytes 限制语言检测读取的文件头部大小，避免大文件被整体读入。
+const languageSniffBytes = 128 << 10
+
+// LanguageBytes 用 GitHub Linguist 的 Go 实现（go-enry）统计提交中各语言的字节数，
+// 跳过 vendored、generated、documentation、二进制以及 prose/data 文件。
+func LanguageBytes(commit *object.Commit) (map[string]int64, error) {
+	tree, err := commit.Tree()
+	if err != nil {
+		return nil, err
+	}
+	iter := tree.Files()
+	defer iter.Close()
+
+	bytesByLang := make(map[string]int64)
+	err = iter.ForEach(func(f *object.File) error {
+		path := f.Name
+		// 先做纯路径判断，避免读取 third_party 等目录里的大量内容。
+		if enry.IsVendor(path) || enry.IsDocumentation(path) || enry.IsDotFile(path) {
+			return nil
+		}
+		content, err := readHead(f, languageSniffBytes)
+		if err != nil {
+			// 单个文件读取失败不应影响整体统计。
+			return nil
+		}
+		if enry.IsBinary(content) || enry.IsGenerated(path, content) {
+			return nil
+		}
+		lang := enry.GetLanguage(path, content)
+		if lang == "" || lang == enry.OtherLanguage {
+			return nil
+		}
+		switch enry.GetLanguageType(lang) {
+		case enry.Prose, enry.Data:
+			return nil
+		}
+		bytesByLang[lang] += f.Blob.Size
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return bytesByLang, nil
+}
+
+// readHead 读取文件开头最多 limit 字节，供语言识别使用。
+func readHead(f *object.File, limit int64) ([]byte, error) {
+	reader, err := f.Reader()
+	if err != nil {
+		return nil, err
+	}
+	defer reader.Close()
+	return io.ReadAll(io.LimitReader(reader, limit))
+}
+
+// Tags 返回仓库的标签，按标签指向提交的时间从新到旧排序。
+func Tags(repo *git.Repository) []TagInfo {
+	refs, err := repo.Tags()
+	if err != nil {
+		return nil
+	}
+	var tags []TagInfo
+	_ = refs.ForEach(func(ref *plumbing.Reference) error {
+		name := ref.Name().Short()
+		c, err := ResolveCommit(repo, name)
+		if err != nil {
+			return nil
+		}
+		tags = append(tags, TagInfo{Name: name, When: c.Committer.When})
+		return nil
+	})
+	sort.Slice(tags, func(i, j int) bool { return tags[i].When.After(tags[j].When) })
+	return tags
+}
+
+// Contributors 用 git shortlog 统计各作者的提交数（不含合并提交），按提交数倒序。
+func Contributors(ctx context.Context, repoDir, ref string) ([]Contributor, error) {
+	if ref == "" {
+		ref = "HEAD"
+	}
+	cmd := exec.CommandContext(ctx, "git", "--git-dir", repoDir, "shortlog", "-sne", "--no-merges", ref)
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, err
+	}
+	var list []Contributor
+	for _, line := range strings.Split(string(out), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		// 每行形如 "  12\tAlice <alice@example.com>"。
+		countStr, rest, ok := strings.Cut(line, "\t")
+		if !ok {
+			continue
+		}
+		n, err := strconv.Atoi(strings.TrimSpace(countStr))
+		if err != nil {
+			continue
+		}
+		email := ""
+		if i := strings.LastIndex(rest, " <"); i >= 0 && strings.HasSuffix(rest, ">") {
+			email = rest[i+2 : len(rest)-1]
+			rest = rest[:i]
+		}
+		list = append(list, Contributor{Name: strings.TrimSpace(rest), Email: email, Commits: n})
+	}
+	return list, nil
 }
 
 // ReadFile 读取提交中指定路径的文件内容。

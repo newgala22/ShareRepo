@@ -577,12 +577,27 @@ pre {
 }
 
 .repo-list li {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.repo-list__head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 0;
-  border-bottom: 1px solid var(--border);
+}
+
+.repo-desc-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.repo-desc-form .input {
+  flex: 1;
+  min-width: 0;
 }
 
 .repo-list li:last-child {
@@ -719,13 +734,259 @@ body.repo-page .main {
 
 .repo-body {
   display: grid;
-  grid-template-columns: 264px minmax(0, 1fr);
+  grid-template-columns: 296px minmax(0, 1fr);
   align-items: start;
   gap: 20px;
 }
 
 .repo-body--full {
   grid-template-columns: minmax(0, 1fr);
+}
+
+/* 仓库首页为「内容 + 右侧概览」两栏，概览样式参考 GitHub。 */
+.repo-body--aside {
+  grid-template-columns: minmax(0, 1fr) 296px;
+}
+
+.repo-aside {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  min-width: 0;
+  font-size: 14px;
+}
+
+.aside-block {
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--border);
+}
+
+.aside-block:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.aside-block__title {
+  margin: 0 0 10px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+/* 标题行右侧放 About 的编辑入口。 */
+.aside-block__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.aside-block__head .aside-block__title {
+  margin: 0;
+}
+
+.about-edit {
+  position: relative;
+}
+
+.about-edit__toggle {
+  display: inline-flex;
+  padding: 4px;
+  border-radius: var(--radius);
+  color: var(--muted);
+  cursor: pointer;
+  list-style: none;
+}
+
+.about-edit__toggle::-webkit-details-marker {
+  display: none;
+}
+
+.about-edit__toggle:hover {
+  background: var(--bg-soft);
+  color: var(--fg);
+}
+
+/* 展开后以下拉面板展示，避免撑高标题行导致 About 标题错位。 */
+.about-edit__form {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 272px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+  box-shadow: 0 8px 24px rgba(140, 149, 159, 0.2);
+}
+
+.about-edit__form textarea.input {
+  min-height: 64px;
+  resize: vertical;
+}
+
+.about-edit__actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.aside-desc {
+  margin: 0 0 12px;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.aside-desc--empty {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.aside-empty {
+  margin: 0;
+  color: var(--muted);
+}
+
+.aside-links {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.aside-links li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.aside-links li svg {
+  flex: none;
+  color: var(--muted);
+}
+
+.aside-links a {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.aside-releases {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.aside-release {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.aside-release__icon {
+  display: inline-flex;
+  margin-top: 2px;
+  color: var(--accent);
+}
+
+.aside-release__body {
+  min-width: 0;
+}
+
+.aside-release__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.aside-release__name {
+  color: var(--accent);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.aside-release__time {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.aside-badge {
+  padding: 0 7px;
+  border: 1px solid var(--accent);
+  border-radius: 2em;
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 18px;
+}
+
+.aside-avatars {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.aside-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--bg-soft);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.lang-bar {
+  display: block;
+  width: 100%;
+  height: 8px;
+  margin-bottom: 12px;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.lang-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+}
+
+.lang-legend li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.lang-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+}
+
+.lang-name {
+  font-weight: 500;
+}
+
+.lang-pct {
+  color: var(--muted);
 }
 
 .file-tree {
@@ -1780,6 +2041,11 @@ summary.tree-nav__row::-webkit-details-marker {
   }
 
   .file-tree {
+    display: none;
+  }
+
+  /* 窄屏隐藏右侧仓库概览，与 GitHub 一致。 */
+  .repo-aside {
     display: none;
   }
 }

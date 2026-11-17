@@ -33,7 +33,7 @@ const shareSelect = `SELECT s.id, s.repo_id, s.password_hash, s.password_enc, s.
 // RepoByID 按主键查询仓库，不存在时返回 ErrNotFound。
 func (s *Store) RepoByID(ctx context.Context, id int64) (*Repo, error) {
 	row := s.db.QueryRowContext(ctx,
-		`SELECT r.id, r.owner_id, r.name, r.default_branch, r.size_bytes, r.created_at, u.username
+		`SELECT r.id, r.owner_id, r.name, r.description, r.website, r.default_branch, r.size_bytes, r.created_at, u.username
 		 FROM repos r JOIN users u ON u.id = r.owner_id
 		 WHERE r.id = ?`, id)
 	r, err := scanRepo(row)

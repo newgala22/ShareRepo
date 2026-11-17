@@ -24,6 +24,8 @@ type Repo struct {
 	ID            int64
 	OwnerID       int64
 	Name          string
+	Description   string
+	Website       string
 	DefaultBranch string
 	SizeBytes     int64
 	CreatedAt     time.Time
@@ -123,10 +125,42 @@ func (s *Store) DeleteRepo(ctx context.Context, id int64) error {
 	return err
 }
 
+// UpdateRepoDescription 更新仓库描述，并在 SQL 中校验仓库归属，避免越权修改。
+func (s *Store) UpdateRepoDescription(ctx context.Context, ownerID, repoID int64, description string) (bool, error) {
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE repos SET description = ? WHERE id = ? AND owner_id = ?`,
+		description, repoID, ownerID,
+	)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return n > 0, nil
+}
+
+// UpdateRepoAbout 更新仓库描述与官网地址，同样在 SQL 中校验仓库归属。
+func (s *Store) UpdateRepoAbout(ctx context.Context, ownerID, repoID int64, description, website string) (bool, error) {
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE repos SET description = ?, website = ? WHERE id = ? AND owner_id = ?`,
+		description, website, repoID, ownerID,
+	)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return n > 0, nil
+}
+
 // ListRepos 列出某个用户拥有的仓库，按创建时间倒序。
 func (s *Store) ListRepos(ctx context.Context, ownerID int64) ([]Repo, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT r.id, r.owner_id, r.name, r.default_branch, r.size_bytes, r.created_at, u.username
+		`SELECT r.id, r.owner_id, r.name, r.description, r.website, r.default_branch, r.size_bytes, r.created_at, u.username
 		 FROM repos r JOIN users u ON u.id = r.owner_id
 		 WHERE r.owner_id = ? ORDER BY r.created_at DESC`, ownerID)
 	if err != nil {
@@ -138,7 +172,7 @@ func (s *Store) ListRepos(ctx context.Context, ownerID int64) ([]Repo, error) {
 	for rows.Next() {
 		var r Repo
 		var created int64
-		if err := rows.Scan(&r.ID, &r.OwnerID, &r.Name, &r.DefaultBranch, &r.SizeBytes, &created, &r.OwnerUsername); err != nil {
+		if err := rows.Scan(&r.ID, &r.OwnerID, &r.Name, &r.Description, &r.Website, &r.DefaultBranch, &r.SizeBytes, &created, &r.OwnerUsername); err != nil {
 			return nil, err
 		}
 		r.CreatedAt = time.Unix(created, 0)
@@ -150,7 +184,7 @@ func (s *Store) ListRepos(ctx context.Context, ownerID int64) ([]Repo, error) {
 // RepoByOwnerAndName 按用户名与仓库名查询仓库，不存在时返回 ErrNotFound。
 func (s *Store) RepoByOwnerAndName(ctx context.Context, owner, name string) (*Repo, error) {
 	row := s.db.QueryRowContext(ctx,
-		`SELECT r.id, r.owner_id, r.name, r.default_branch, r.size_bytes, r.created_at, u.username
+		`SELECT r.id, r.owner_id, r.name, r.description, r.website, r.default_branch, r.size_bytes, r.created_at, u.username
 		 FROM repos r JOIN users u ON u.id = r.owner_id
 		 WHERE u.username = ? AND r.name = ?`, owner, name)
 	r, err := scanRepo(row)
@@ -173,7 +207,7 @@ func scanUser(sc interface{ Scan(...any) error }) (*User, error) {
 func scanRepo(sc interface{ Scan(...any) error }) (*Repo, error) {
 	var r Repo
 	var created int64
-	if err := sc.Scan(&r.ID, &r.OwnerID, &r.Name, &r.DefaultBranch, &r.SizeBytes, &created, &r.OwnerUsername); err != nil {
+	if err := sc.Scan(&r.ID, &r.OwnerID, &r.Name, &r.Description, &r.Website, &r.DefaultBranch, &r.SizeBytes, &created, &r.OwnerUsername); err != nil {
 		return nil, err
 	}
 	r.CreatedAt = time.Unix(created, 0)

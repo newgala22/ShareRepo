@@ -9,7 +9,9 @@ import (
 	"net/http"
 	"net/mail"
 	"regexp"
+	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"sharerepo/internal/auth"
 	"sharerepo/internal/store"
@@ -229,6 +231,94 @@ func (s *Server) createRepo(w http.ResponseWriter, r *http.Request) {
 	}
 
 	http.Redirect(w, r, "/"+cu.User.Username+"/"+name, http.StatusSeeOther)
+}
+
+// updateRepoDescription 更新当前用户某个仓库的描述，描述展示在代码页右侧 About 中。
+func (s *Server) updateRepoDescription(w http.ResponseWriter, r *http.Request) {
+	cu := s.requireUser(w, r)
+	if cu == nil {
+		return
+	}
+	if !s.checkCSRF(r) {
+		http.Error(w, "invalid csrf token", http.StatusForbidden)
+		return
+	}
+
+	repoID, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		s.dashboardWithError(w, r, cu, "仓库不存在", http.StatusNotFound)
+		return
+	}
+	description := strings.TrimSpace(r.PostFormValue("description"))
+	if utf8.RuneCountInString(description) > 350 {
+		s.dashboardWithError(w, r, cu, "仓库描述不能超过 350 个字符", http.StatusBadRequest)
+		return
+	}
+	ok, err := s.st.UpdateRepoDescription(r.Context(), cu.User.ID, repoID, description)
+	if err != nil {
+		slog.Error("update repo description", "err", err)
+		s.dashboardWithError(w, r, cu, "保存仓库描述失败", http.StatusInternalServerError)
+		return
+	}
+	if !ok {
+		s.dashboardWithError(w, r, cu, "仓库不存在", http.StatusNotFound)
+		return
+	}
+	http.Redirect(w, r, "/dashboard#repos", http.StatusSeeOther)
+}
+
+// updateRepoAbout 保存代码页 About 中的描述与官网地址，保存后回到仓库首页。
+func (s *Server) updateRepoAbout(w http.ResponseWriter, r *http.Request) {
+	cu := s.requireUser(w, r)
+	if cu == nil {
+		return
+	}
+	if !s.checkCSRF(r) {
+		http.Error(w, "invalid csrf token", http.StatusForbidden)
+		return
+	}
+
+	repoID, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		s.dashboardWithError(w, r, cu, "仓库不存在", http.StatusNotFound)
+		return
+	}
+	repo, err := s.st.RepoByID(r.Context(), repoID)
+	if err != nil || repo.OwnerID != cu.User.ID {
+		s.dashboardWithError(w, r, cu, "仓库不存在", http.StatusNotFound)
+		return
+	}
+
+	description := truncateRunes(strings.TrimSpace(r.PostFormValue("description")), 350)
+	website := truncateRunes(normalizeWebsite(r.PostFormValue("website")), 200)
+
+	if _, err := s.st.UpdateRepoAbout(r.Context(), cu.User.ID, repoID, description, website); err != nil {
+		slog.Error("update repo about", "err", err)
+		s.dashboardWithError(w, r, cu, "保存仓库信息失败", http.StatusInternalServerError)
+		return
+	}
+	http.Redirect(w, r, repoBase(repo.OwnerUsername, repo.Name), http.StatusSeeOther)
+}
+
+// normalizeWebsite 去掉首尾空白；缺少协议时补 https://，方便直接输入域名。
+func normalizeWebsite(raw string) string {
+	website := strings.TrimSpace(raw)
+	if website == "" {
+		return ""
+	}
+	if !strings.Contains(website, "://") {
+		website = "https://" + website
+	}
+	return website
+}
+
+// truncateRunes 按字符数截断，避免超长输入写入数据库。
+func truncateRunes(s string, limit int) string {
+	runes := []rune(s)
+	if len(runes) <= limit {
+		return s
+	}
+	return string(runes[:limit])
 }
 
 func (s *Server) notFound(w http.ResponseWriter, r *http.Request) {
