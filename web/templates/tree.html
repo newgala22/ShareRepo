@@ -65,12 +65,14 @@ git push sharerepo main</pre>
   </aside>
   {{end}}
   <div class="repo-content">
+    {{if gt (len .Crumbs) 1}}
     <nav class="breadcrumbs">
       {{range .Crumbs}}
       <a href="{{.Link}}" class="breadcrumbs__link{{if .Repo}} breadcrumbs__repo{{end}}{{if .Current}} breadcrumbs__current{{end}}">{{.Name}}</a>
       <span class="sep">/</span>
       {{end}}
     </nav>
+    {{end}}
 
     {{if .Latest}}
     <div class="commit-bar">
