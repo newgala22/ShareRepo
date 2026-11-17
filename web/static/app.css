@@ -726,10 +726,15 @@ pre {
 }
 
 /* 代码页布局参考 GitHub：左侧固定文件树，右侧展示当前目录内容或文件。
-   页面加宽后仍保持顶栏与内容同宽。 */
+   仓库首页保持宽度上限，进入目录/文件或查看提交时再铺满屏幕。 */
 body.repo-page .topbar__inner,
 body.repo-page .main {
   max-width: 1200px;
+}
+
+body.repo-wide .topbar__inner,
+body.repo-wide .main {
+  max-width: none;
 }
 
 .repo-body {
@@ -1680,12 +1685,9 @@ summary.tree-nav__row::-webkit-details-marker {
   line-height: 1.65;
 }
 
-/* 对齐 GitHub 提交页的代码区宽度：1280px 容器减去左右各 32px 内边距，即 1216px；
-   窄屏时退化为视口宽度，避免横向溢出。 */
-.diff--wide {
-  --diff-width: min(1216px, calc(100vw - 40px));
-  width: var(--diff-width);
-  margin-inline: calc((100% - var(--diff-width)) / 2);
+/* 提交页左侧文件树与 diff 两栏布局；锚点跳转时给顶部粘性导航留出位置。 */
+.diff-file {
+  scroll-margin-top: 76px;
 }
 
 .diff-file + .diff-file {

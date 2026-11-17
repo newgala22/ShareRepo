@@ -15,18 +15,24 @@
 {{if .IsMerge}}
 <div class="notice">合并提交，暂不展示 diff。</div>
 {{else if .Diff}}
-<section class="diff diff--wide">
-  {{range .Diff}}
-  <div class="diff-file">
+<div class="repo-body">
+  <aside class="file-tree commit-tree" aria-label="变更文件">
+    <div class="file-tree__title">文件变更</div>
+    {{template "file_tree" .DiffTree}}
+  </aside>
+  <div class="repo-content">
+    <section class="diff">
+      {{range $i, $f := .Diff}}
+      <div class="diff-file" id="diff-{{$i}}">
     <div class="diff-file-head">
-      <span class="diff-file-path">{{.Path}}</span>
-      {{if eq .Status "added"}}<span class="diff-tag">新增</span>{{end}}
-      {{if eq .Status "deleted"}}<span class="diff-tag">删除</span>{{end}}
-      {{if eq .Status "renamed"}}<span class="diff-tag">重命名</span>{{end}}
-      {{if eq .Status "binary"}}<span class="diff-tag">二进制</span>{{end}}
+      <span class="diff-file-path">{{$f.Path}}</span>
+      {{if eq $f.Status "added"}}<span class="diff-tag">新增</span>{{end}}
+      {{if eq $f.Status "deleted"}}<span class="diff-tag">删除</span>{{end}}
+      {{if eq $f.Status "renamed"}}<span class="diff-tag">重命名</span>{{end}}
+      {{if eq $f.Status "binary"}}<span class="diff-tag">二进制</span>{{end}}
     </div>
-    {{if .Hunks}}
-    {{range $h := .Hunks}}
+    {{if $f.Hunks}}
+    {{range $h := $f.Hunks}}
     <div class="diff-hunk">
       <div class="diff-grid">
         {{range $chunk := $h.BeforeChunks}}
@@ -80,12 +86,14 @@
       </div>
     </div>
     {{end}}
-    {{else if eq .Status "binary"}}
+    {{else if eq $f.Status "binary"}}
     <div class="notice">二进制文件，无法展示文本 diff。</div>
     {{end}}
+      </div>
+      {{end}}
+    </section>
   </div>
-  {{end}}
-</section>
+</div>
 {{else}}
 <div class="notice">这次提交没有可展示的文件变更。</div>
 {{end}}

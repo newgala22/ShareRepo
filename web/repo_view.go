@@ -298,7 +298,9 @@ type commitPageData struct {
 	Commit  commitRow
 	Message string
 	Diff    []diffFile
-	IsMerge bool
+	// DiffTree 是变更文件组成的目录树，用于提交页左侧的文件导航。
+	DiffTree []fileTreeNode
+	IsMerge  bool
 }
 
 // repoLanding 是仓库地址的入口：所有者直接进入文件树，其他访问者按分享规则校验后进入只读文件树。
@@ -405,6 +407,8 @@ func (s *Server) renderTree(w http.ResponseWriter, r *http.Request, v *viewer, i
 	if path != "" {
 		if tree, err := gitread.WalkTree(commit); err == nil {
 			d.FileTree = buildFileTree(tree, view, ref, path)
+			// 出现左侧文件树时内容区铺满屏幕，仓库首页仍保持原来的宽度上限。
+			d.BodyClass = "repo-page repo-wide"
 		}
 	}
 
@@ -621,6 +625,7 @@ func (s *Server) renderCommit(w http.ResponseWriter, r *http.Request, v *viewer)
 		Message: commit.Message,
 		IsMerge: commit.IsMerge,
 	}
+	d.BodyClass = "repo-page repo-wide"
 	d.VisitPing = view.VisitPing
 	if !commit.IsMerge {
 		text, err := gitread.Diff(r.Context(), view.RepoPath, commit.Hash, diffFetchContext)
@@ -633,6 +638,7 @@ func (s *Server) renderCommit(w http.ResponseWriter, r *http.Request, v *viewer)
 			d.Err = "无法生成这次提交的 diff"
 		} else {
 			d.Diff = parseDiff(text)
+			d.DiffTree = buildDiffTree(d.Diff)
 		}
 	}
 	s.rn.render(w, http.StatusOK, "commit", d)
@@ -1234,6 +1240,71 @@ func parseDiff(text string) []diffFile {
 		files[i].Hunks = hunks
 	}
 	return files
+}
+
+// buildDiffTree 把变更文件路径组织成目录树，供提交页左侧的文件导航复用仓库文件树样式。
+// 与 GitHub 一致，只有一个子目录且没有文件的目录链会合并成一行（如 include/storage/disk）。
+func buildDiffTree(files []diffFile) []fileTreeNode {
+	type dirNode struct {
+		dirs  map[string]*dirNode
+		files []fileTreeNode
+	}
+	root := &dirNode{dirs: map[string]*dirNode{}}
+	for i, f := range files {
+		// 重命名文件的 Path 是「旧 → 新」的展示文案，入树时取实际存在的一侧路径。
+		p := f.NewPath
+		if p == "" {
+			p = f.OldPath
+		}
+		if p == "" {
+			continue
+		}
+		parts := strings.Split(p, "/")
+		node := root
+		for _, part := range parts[:len(parts)-1] {
+			next, ok := node.dirs[part]
+			if !ok {
+				next = &dirNode{dirs: map[string]*dirNode{}}
+				node.dirs[part] = next
+			}
+			node = next
+		}
+		node.files = append(node.files, fileTreeNode{
+			Name: parts[len(parts)-1],
+			Link: "#diff-" + strconv.Itoa(i),
+		})
+	}
+
+	var walk func(d *dirNode) []fileTreeNode
+	walk = func(d *dirNode) []fileTreeNode {
+		names := make([]string, 0, len(d.dirs))
+		for name := range d.dirs {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+
+		nodes := make([]fileTreeNode, 0, len(names)+len(d.files))
+		for _, name := range names {
+			child := d.dirs[name]
+			for len(child.files) == 0 && len(child.dirs) == 1 {
+				var only string
+				for n := range child.dirs {
+					only = n
+				}
+				name += "/" + only
+				child = child.dirs[only]
+			}
+			nodes = append(nodes, fileTreeNode{
+				Name:     name,
+				IsDir:    true,
+				Open:     true,
+				Children: walk(child),
+			})
+		}
+		sort.Slice(d.files, func(i, j int) bool { return d.files[i].Name < d.files[j].Name })
+		return append(nodes, d.files...)
+	}
+	return walk(root)
 }
 
 // splitHunk 按 GitHub 的规则把一个 hunk 拆成若干小块：相距超过 2*diffKeepContext

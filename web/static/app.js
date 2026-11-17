@@ -389,4 +389,61 @@
       }, 1500);
     });
   }
+  // 提交页左侧文件树：滚动 diff 时高亮当前文件。
+  var commitTree = document.querySelector(".commit-tree");
+  if (commitTree) {
+    var treeLinks = {};
+    var treeTargets = [];
+    var treeAnchors = commitTree.querySelectorAll('a[href^="#diff-"]');
+    for (var i = 0; i < treeAnchors.length; i++) {
+      var treeId = treeAnchors[i].getAttribute("href").slice(1);
+      var treeEl = document.getElementById(treeId);
+      if (!treeEl) {
+        continue;
+      }
+      treeLinks[treeId] = treeAnchors[i];
+      treeTargets.push({ id: treeId, el: treeEl });
+    }
+
+    var activeTreeId = null;
+    var updateActiveTree = function () {
+      var nextActive = null;
+      for (var n = 0; n < treeTargets.length; n++) {
+        if (treeTargets[n].el.getBoundingClientRect().top <= 120) {
+          nextActive = treeTargets[n].id;
+        }
+      }
+      // 页面顶部时首个文件已在下方，默认高亮第一个文件，与 GitHub 一致。
+      if (nextActive === null && treeTargets.length) {
+        nextActive = treeTargets[0].id;
+      }
+      if (nextActive === activeTreeId) {
+        return;
+      }
+      if (activeTreeId && treeLinks[activeTreeId]) {
+        treeLinks[activeTreeId].classList.remove("tree-nav__row--active");
+      }
+      activeTreeId = nextActive;
+      if (activeTreeId && treeLinks[activeTreeId]) {
+        treeLinks[activeTreeId].classList.add("tree-nav__row--active");
+      }
+    };
+
+    var treeScrollPending = false;
+    window.addEventListener(
+      "scroll",
+      function () {
+        if (treeScrollPending) {
+          return;
+        }
+        treeScrollPending = true;
+        window.requestAnimationFrame(function () {
+          treeScrollPending = false;
+          updateActiveTree();
+        });
+      },
+      { passive: true }
+    );
+    updateActiveTree();
+  }
 })();
