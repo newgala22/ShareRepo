@@ -117,11 +117,9 @@ func migrate(conn *sql.DB) error {
 	if err := addColumn(conn, "shares", "password_enc", "TEXT"); err != nil {
 		return fmt.Errorf("migrate: %w", err)
 	}
-	// Password-protected shares created before password_enc existed have no
-	// recoverable password, so they cannot be shown in the dashboard again.
-	if _, err := conn.Exec(`DELETE FROM shares WHERE password_hash IS NOT NULL AND password_enc IS NULL`); err != nil {
-		return fmt.Errorf("migrate: %w", err)
-	}
+	// 早期版本升级后可能存在 password_enc 为空的带密码分享：这些记录的明文密码
+	// 已经不可恢复，但链接本身仍然有效（靠 password_hash 校验），因此保留而不删除，
+	// 控制台只是不再回显密码。绝不能在每次启动时清理数据。
 	return nil
 }
 

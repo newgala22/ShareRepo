@@ -16,10 +16,15 @@ type Config struct {
 	GitHubClientSecret string
 	SessionSecure      bool
 	TrustProxy         bool
+	// EnvFile 是本次启动实际加载的 .env 路径，未加载时为空。
+	EnvFile string
 }
 
 // Load 从环境变量读取配置，未设置的项使用默认值；BaseURL 为 https 时自动启用安全 Cookie。
+// 读取环境变量前会先加载 .env（已存在的环境变量优先），这样直接 `./bin/sharerepo`
+// 启动也能拿到与 docker compose 相同的 SHAREREPO_SECRET，避免每次重启换密钥。
 func Load() Config {
+	envFile := loadEnvFile()
 	base := strings.TrimRight(getenv("SHAREREPO_BASE_URL", "http://localhost:8080"), "/")
 	return Config{
 		Addr:               getenv("SHAREREPO_ADDR", ":8080"),
@@ -31,6 +36,7 @@ func Load() Config {
 		GitHubClientSecret: os.Getenv("SHAREREPO_GITHUB_CLIENT_SECRET"),
 		SessionSecure:      strings.HasPrefix(base, "https://"),
 		TrustProxy:         getenvBool("SHAREREPO_TRUST_PROXY", true),
+		EnvFile:            envFile,
 	}
 }
 

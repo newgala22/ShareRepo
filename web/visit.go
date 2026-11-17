@@ -211,10 +211,7 @@ func (s *Server) visitRows(visits []store.Visit) []visitRow {
 func (s *Server) visitShareLink(v store.Visit) string {
 	link := s.shareLink(v.OwnerName, v.RepoName)
 	if v.PasswordEnc.Valid {
-		password, err := auth.DecryptSecret(s.cfg.Secret, v.PasswordEnc.String)
-		if err != nil {
-			slog.Warn("decrypt visit share password", "share", v.ShareID, "err", err)
-		} else if password != "" {
+		if password, err := auth.DecryptSecret(s.cfg.Secret, v.PasswordEnc.String); err == nil && password != "" {
 			link += "#p=" + url.PathEscape(password)
 		}
 	}

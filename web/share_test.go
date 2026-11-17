@@ -406,3 +406,54 @@ func unlockShareID(t *testing.T, handler http.Handler, password string) string {
 	t.Fatal("unlock cookie missing")
 	return ""
 }
+
+// TestShareRowsIncludesPasswordFragment 确认能解密的分享仍把密码拼进链接。
+func TestShareRowsIncludesPasswordFragment(t *testing.T) {
+	f := newShareFixture(t, "s3cret")
+	shares, err := f.st.ListSharesByRepo(context.Background(), f.repo.ID)
+	if err != nil {
+		t.Fatalf("list shares: %v", err)
+	}
+
+	server := &Server{cfg: config.Config{Secret: "test-secret", BaseURL: "http://example.test"}, st: f.st}
+	rows := server.shareRows(shares)
+	if len(rows) != 1 {
+		t.Fatalf("share rows = %d, want 1", len(rows))
+	}
+	if want := "http://example.test/gala/demo#p=s3cret"; rows[0].Link != want {
+		t.Fatalf("share link = %q, want %q", rows[0].Link, want)
+	}
+}
+
+// TestMergeDuplicateSharesSkipsUnreadablePasswords 保证密码解不开的分享不会被误合并删除。
+func TestMergeDuplicateSharesSkipsUnreadablePasswords(t *testing.T) {
+	f := newShareFixture(t, "")
+	ctx := context.Background()
+
+	hash, err := auth.HashPassword("pw")
+	if err != nil {
+		t.Fatalf("hash password: %v", err)
+	}
+	enc, err := auth.EncryptSecret("another-secret", "pw")
+	if err != nil {
+		t.Fatalf("encrypt password: %v", err)
+	}
+	for _, id := range []string{"unreadable-1", "unreadable-2"} {
+		if _, err := f.st.CreateShare(ctx, id, f.repo.ID, hash, enc, nil); err != nil {
+			t.Fatalf("create share %s: %v", id, err)
+		}
+	}
+
+	server := &Server{cfg: config.Config{Secret: "test-secret"}, st: f.st}
+	if err := server.mergeDuplicateShares(ctx); err != nil {
+		t.Fatalf("merge duplicate shares: %v", err)
+	}
+
+	shares, err := f.st.ListSharesByRepo(ctx, f.repo.ID)
+	if err != nil {
+		t.Fatalf("list shares: %v", err)
+	}
+	if len(shares) != 3 {
+		t.Fatalf("share count = %d, want 3 (fixture + 2 unreadable)", len(shares))
+	}
+}

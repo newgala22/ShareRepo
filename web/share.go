@@ -414,13 +414,19 @@ func (s *Server) mergeDuplicateShares(ctx context.Context) error {
 	groups := make(map[string][]store.Share)
 	keys := make([]string, 0, len(shares))
 	for _, share := range shares {
-		key := s.shareLinkKey(share)
+		key, ok := s.shareLinkKey(share)
+		if !ok {
+			// 读不出明文密码就无法判断是否重复，跳过而不是猜测；合并会删除记录。
+			slog.Warn("skip merging share without readable password", "share", share.ID)
+			continue
+		}
 		if _, ok := groups[key]; !ok {
 			keys = append(keys, key)
 		}
 		groups[key] = append(groups[key], share)
 	}
 
+	merged := 0
 	for _, key := range keys {
 		group := groups[key]
 		if len(group) < 2 {
@@ -442,25 +448,30 @@ func (s *Server) mergeDuplicateShares(ctx context.Context) error {
 		if err := s.st.MergeShares(ctx, keep.ID, drops); err != nil {
 			return fmt.Errorf("merge shares for %s: %w", key, err)
 		}
+		merged += len(drops)
+	}
+	// 合并会真正删除重复记录，这里留一条日志便于事后追溯「链接怎么变少了」。
+	if merged > 0 {
+		slog.Info("merged duplicate share links", "removed", merged, "kept_groups", len(keys))
 	}
 	return nil
 }
 
 // shareLinkKey 返回分享链接的去重键：同一个仓库、同一个密码视为同一条链接。
-// 密码无法解密时退化为按 ID 区分，避免误合并不同的链接。
-func (s *Server) shareLinkKey(share store.Share) string {
+// 密码读不出来时返回 ok=false，调用方跳过该条：合并会删除记录，不能在信息不全时下判断。
+func (s *Server) shareLinkKey(share store.Share) (key string, ok bool) {
 	repo := strconv.FormatInt(share.RepoID, 10)
 	if !share.PasswordHash.Valid {
-		return repo + "|"
+		return repo + "|", true
 	}
 	if !share.PasswordEnc.Valid {
-		return repo + "|id:" + share.ID
+		return "", false
 	}
 	password, err := auth.DecryptSecret(s.cfg.Secret, share.PasswordEnc.String)
 	if err != nil {
-		return repo + "|id:" + share.ID
+		return "", false
 	}
-	return repo + "|p:" + password
+	return repo + "|p:" + password, true
 }
 
 // hasShare 判断分享 ID 是否在给定列表中，用于校验访客 Cookie 对应的分享是否仍有效。
@@ -512,10 +523,7 @@ func (s *Server) shareRows(shares []store.Share) []shareRow {
 			CanRestore: status == "已撤销",
 		}
 		if sh.PasswordEnc.Valid {
-			password, err := auth.DecryptSecret(s.cfg.Secret, sh.PasswordEnc.String)
-			if err != nil {
-				slog.Warn("decrypt share password", "share", sh.ID, "err", err)
-			} else if password != "" {
+			if password, err := auth.DecryptSecret(s.cfg.Secret, sh.PasswordEnc.String); err == nil && password != "" {
 				row.Link += "#p=" + url.PathEscape(password)
 			}
 		}
