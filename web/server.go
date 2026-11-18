@@ -65,6 +65,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /dashboard/shares/{id}/revoke", s.revokeShare)
 	mux.HandleFunc("POST /dashboard/shares/{id}/restore", s.restoreShare)
 	mux.HandleFunc("POST /dashboard/shares/{id}/delete", s.deleteShare)
+	mux.HandleFunc("POST /dashboard/visits/{id}/delete", s.deleteVisit)
 
 	mux.HandleFunc("GET /settings/tokens", s.settingsTokens)
 	mux.HandleFunc("POST /settings/tokens", s.createPushToken)

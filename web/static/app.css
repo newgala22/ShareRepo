@@ -2023,8 +2023,20 @@ summary.tree-nav__row::-webkit-details-marker {
 }
 
 .visit-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
   padding: 10px 0;
   border-bottom: 1px solid var(--border);
+}
+
+.visit-row__main {
+  flex: 1;
+  min-width: 0;
+}
+
+.visit-row__actions {
+  flex: none;
 }
 
 .visit-row:last-child {

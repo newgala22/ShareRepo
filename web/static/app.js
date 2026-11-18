@@ -82,8 +82,8 @@
     }
   }
 
-  // 撤销/恢复/删除分享改为页面内更新：成功后只替换分享列表，避免整页重载。
-  var pendingShareForm = null;
+  // 分享与访客记录的原地更新共用一个确认弹窗。
+  var pendingAction = null;
   var confirmDialog = document.getElementById("confirm-dialog");
   if (confirmDialog) {
     var confirmCancel = confirmDialog.querySelector("[data-dialog-cancel]");
@@ -95,16 +95,16 @@
     }
     if (confirmOk) {
       confirmOk.addEventListener("click", function () {
-        var form = pendingShareForm;
+        var action = pendingAction;
         confirmDialog.close();
-        if (form) {
-          shareAction(form);
+        if (action) {
+          action();
         }
       });
     }
     // Esc 或点击遮罩关闭时放弃本次操作。
     confirmDialog.addEventListener("close", function () {
-      pendingShareForm = null;
+      pendingAction = null;
     });
     confirmDialog.addEventListener("click", function (ev) {
       if (ev.target === confirmDialog) {
@@ -114,20 +114,42 @@
   }
 
   document.addEventListener("submit", function (ev) {
-    var form = ev.target.closest ? ev.target.closest("form[data-share-action]") : null;
+    var form = ev.target.closest
+      ? ev.target.closest("form[data-share-action], form[data-visit-action]")
+      : null;
     if (!form) {
       return;
     }
     ev.preventDefault();
     closeMenus();
+    var action = form.hasAttribute("data-visit-action")
+      ? function () {
+          deleteVisit(form);
+        }
+      : function () {
+          shareAction(form);
+        };
     // 删除等不可恢复的操作先弹窗确认。
     if (form.hasAttribute("data-confirm") && confirmDialog) {
-      pendingShareForm = form;
-      confirmDialog.showModal();
+      askConfirm(form, action);
       return;
     }
-    shareAction(form);
+    action();
   });
+
+  // 不同操作的确认文案由表单上的 data-confirm-* 属性提供。
+  function askConfirm(form, action) {
+    var title = form.getAttribute("data-confirm-title");
+    var message = form.getAttribute("data-confirm-message");
+    if (title) {
+      document.getElementById("confirm-dialog-title").textContent = title;
+    }
+    if (message) {
+      document.getElementById("confirm-dialog-message").textContent = message;
+    }
+    pendingAction = action;
+    confirmDialog.showModal();
+  }
 
   function shareAction(form) {
     closeMenus();
@@ -155,6 +177,35 @@
       })
       .catch(function () {
         // 出错时回退到普通提交，由服务端给出错误提示。
+        if (btn) {
+          btn.disabled = false;
+        }
+        form.submit();
+      });
+  }
+
+  // 删除访客记录后只刷新访客面板。
+  function deleteVisit(form) {
+    var btn = form.querySelector('button[type="submit"]');
+    if (btn) {
+      btn.disabled = true;
+    }
+    fetch(form.getAttribute("action"), {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-Requested-With": "fetch"
+      },
+      body: new URLSearchParams(new FormData(form)).toString(),
+      credentials: "same-origin"
+    })
+      .then(function (res) {
+        if (!res.ok) {
+          throw new Error("delete visit failed");
+        }
+        reloadVisits("/dashboard" + location.search, false);
+      })
+      .catch(function () {
         if (btn) {
           btn.disabled = false;
         }
@@ -424,11 +475,11 @@
       if (!btn) {
         return;
       }
-      reloadVisits(btn.getAttribute("data-visits-url"));
+      reloadVisits(btn.getAttribute("data-visits-url"), true);
     });
   }
 
-  function reloadVisits(url) {
+  function reloadVisits(url, scroll) {
     fetch(url, { credentials: "same-origin" })
       .then(function (res) {
         if (!res.ok) {
@@ -445,7 +496,9 @@
         }
         current.replaceWith(next);
         history.replaceState(null, "", url);
-        next.scrollIntoView({ block: "start" });
+        if (scroll) {
+          next.scrollIntoView({ block: "start" });
+        }
       })
       .catch(function () {
         // 出错时回退到普通跳转。

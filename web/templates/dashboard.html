@@ -141,7 +141,9 @@
               <button class="menu__item" type="submit">恢复访问</button>
             </form>
             {{end}}
-            <form method="post" action="/dashboard/shares/{{.ID}}/delete" data-share-action data-confirm>
+            <form method="post" action="/dashboard/shares/{{.ID}}/delete" data-share-action data-confirm
+                  data-confirm-title="删除分享链接"
+                  data-confirm-message="删除后不可恢复，该链接的访客记录也会一并清除。确定继续吗？">
               <input type="hidden" name="csrf" value="{{$.CSRF}}">
               <button class="menu__item menu__item--danger" type="submit">删除链接</button>
             </form>
@@ -156,16 +158,14 @@
   {{end}}
 </section>
 
-{{if .Shares}}
 <dialog class="dialog" id="confirm-dialog" aria-labelledby="confirm-dialog-title">
   <h2 id="confirm-dialog-title">删除分享链接</h2>
-  <p class="muted">删除后不可恢复，该链接的访客记录也会一并清除。确定继续吗？</p>
+  <p class="muted" id="confirm-dialog-message">删除后不可恢复，该链接的访客记录也会一并清除。确定继续吗？</p>
   <div class="dialog__actions">
     <button class="btn btn--ghost btn--sm" type="button" data-dialog-cancel>取消</button>
     <button class="btn btn--sm" type="button" data-dialog-confirm>删除</button>
   </div>
 </dialog>
-{{end}}
 
 <section class="panel" id="visits">
   <div class="panel-head">
@@ -194,16 +194,29 @@
   <div class="visit-list">
     {{range .Visits}}
     <div class="visit-row">
-      <div class="visit-row__head">
-        <strong>{{.RepoName}}</strong>
-        <span class="muted small">{{.When}} · 停留 {{.Duration}} · {{.PageViews}} 次浏览</span>
+      <div class="visit-row__main">
+        <div class="visit-row__head">
+          <strong>{{.RepoName}}</strong>
+          <span class="muted small">{{.When}} · 停留 {{.Duration}} · {{.PageViews}} 次浏览</span>
+        </div>
+        <div class="visit-row__link"><code>{{.ShareLink}}</code></div>
+        <div class="visit-row__meta muted small">
+          <span>{{.IP}}</span>
+          <span>{{.Province}}</span>
+          <span class="visit-row__ua">{{.UserAgent}}</span>
+        </div>
       </div>
-      <div class="visit-row__link"><code>{{.ShareLink}}</code></div>
-      <div class="visit-row__meta muted small">
-        <span>{{.IP}}</span>
-        <span>{{.Province}}</span>
-        <span class="visit-row__ua">{{.UserAgent}}</span>
-      </div>
+      <form class="visit-row__actions" method="post" action="/dashboard/visits/{{.ID}}/delete"
+            data-visit-action data-confirm
+            data-confirm-title="删除访客记录"
+            data-confirm-message="删除后不可恢复，确定继续吗？">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <button class="btn btn--icon btn--quiet" type="submit" data-tip="删除记录" aria-label="删除记录">
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 4h10M6.5 4V2.8h3V4M5 4l.6 9h4.8L11 4"/>
+          </svg>
+        </button>
+      </form>
     </div>
     {{end}}
   </div>

@@ -179,6 +179,7 @@ func (s *Server) clientIP(r *http.Request) string {
 // visitRow 是控制台访客列表中的一行，时间与时长已格式化为可读文本。
 // ShareLink 是访客实际打开的分享链接，同一仓库的多条分享据此区分。
 type visitRow struct {
+	ID        string
 	When      string
 	Duration  string
 	IP        string
@@ -193,6 +194,7 @@ func (s *Server) visitRows(visits []store.Visit) []visitRow {
 	rows := make([]visitRow, 0, len(visits))
 	for _, v := range visits {
 		rows = append(rows, visitRow{
+			ID:        v.ID,
 			When:      v.StartedAt.Format("2006-01-02 15:04:05"),
 			Duration:  formatVisitDuration(v.DurationMS),
 			IP:        v.IP,
@@ -204,6 +206,28 @@ func (s *Server) visitRows(visits []store.Visit) []visitRow {
 		})
 	}
 	return rows
+}
+
+// deleteVisit 删除一条访客记录；控制台通过 fetch 局部刷新，普通提交则跳回访客列表。
+func (s *Server) deleteVisit(w http.ResponseWriter, r *http.Request) {
+	cu := s.requireUser(w, r)
+	if cu == nil {
+		return
+	}
+	if !s.checkCSRF(r) {
+		http.Error(w, "invalid csrf token", http.StatusForbidden)
+		return
+	}
+	if _, err := s.st.DeleteVisit(r.Context(), cu.User.ID, r.PathValue("id")); err != nil {
+		slog.Error("delete visit", "err", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	if r.Header.Get("X-Requested-With") == "fetch" {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	http.Redirect(w, r, "/dashboard#visits", http.StatusSeeOther)
 }
 
 // visitShareLink 拼出访客对应的分享链接：带密码的分享会附加 #p= 片段。

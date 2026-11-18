@@ -70,6 +70,19 @@ func (s *Store) AddVisitDuration(ctx context.Context, id string, deltaMS int64, 
 	return err
 }
 
+// DeleteVisit 永久删除一条访客记录，并在 SQL 中校验该记录属于指定用户。
+func (s *Store) DeleteVisit(ctx context.Context, ownerID int64, id string) (bool, error) {
+	res, err := s.db.ExecContext(ctx,
+		`DELETE FROM visits
+		 WHERE id = ? AND repo_id IN (SELECT id FROM repos WHERE owner_id = ?)`,
+		id, ownerID)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
 // ListVisitsByOwner 列出用户名下所有分享的访客记录，可按开始时间正序或倒序返回。
 // 每条记录都带出所属分享的密码，便于在控制台区分同一仓库的不同分享链接。
 func (s *Store) ListVisitsByOwner(ctx context.Context, ownerID int64, limit int, ascending bool) ([]Visit, error) {

@@ -214,6 +214,29 @@ func TestVisitsTrackPerShareLink(t *testing.T) {
 	}
 }
 
+func TestDeleteVisitRemovesRecord(t *testing.T) {
+	f := newShareFixture(t, "")
+	ctx := context.Background()
+
+	if err := f.st.CreateVisit(ctx, "visit-1", f.share.ID, f.repo.ID,
+		"203.0.113.5", "浙江省", "ua", time.Now()); err != nil {
+		t.Fatalf("create visit: %v", err)
+	}
+	rec := doRequest(t, f.handler, http.MethodPost, "/dashboard/visits/visit-1/delete",
+		url.Values{"csrf": {f.csrf}}, f.session)
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("status = %d, want 303", rec.Code)
+	}
+
+	visits, err := f.st.ListVisitsByOwner(ctx, f.user.ID, 10, false)
+	if err != nil {
+		t.Fatalf("list visits: %v", err)
+	}
+	if len(visits) != 0 {
+		t.Fatalf("visits after delete = %#v, want none", visits)
+	}
+}
+
 func TestDashboardShowsVisitsAndSortToggle(t *testing.T) {
 	f := newShareFixture(t, "")
 	ctx := context.Background()
