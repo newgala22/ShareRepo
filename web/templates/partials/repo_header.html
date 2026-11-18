@@ -10,7 +10,7 @@
   <h1 class="page-title">{{.Title}}</h1>
   {{else}}
   <h1 class="repo-title">
-    {{if .OwnerLink}}<a href="{{.OwnerLink}}">{{.Owner}}</a>{{else}}<span>{{.Owner}}</span>{{end}}
+    {{if .OwnerLink}}<a class="repo-title__owner" href="{{.OwnerLink}}">{{.Owner}}</a>{{else}}<span class="repo-title__owner">{{.Owner}}</span>{{end}}
     <span class="sep">/</span>
     <a class="repo-title__name" href="{{.BasePath}}">{{.Name}}</a>
     <span class="repo-visibility">{{if .Public}}Public{{else}}Private{{end}}</span>

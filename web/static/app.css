@@ -384,12 +384,16 @@ pre {
   font-size: 20px;
 }
 
-/* 仓库名保持标题色，仅通过悬停下划线提示可点击。 */
+/* GitHub 风格的仓库页顶部：用户名不加粗，仓库名悬停时显示灰色圆角背景。 */
+.repo-title__owner {
+  color: var(--fg);
+  font-weight: 400;
+}
+
 .repo-title__name {
   color: inherit;
 }
 
-/* GitHub 风格的仓库页顶部：用户名不加粗，仓库名前带锁并加粗。 */
 .repo-crumb {
   display: flex;
   align-items: center;
@@ -405,6 +409,20 @@ pre {
 .repo-crumb__name {
   color: var(--fg);
   font-weight: 600;
+}
+
+/* 仓库名悬停时显示浅灰圆角背景，负外边距保持文字原有位置不抖动。 */
+.repo-title__name,
+.repo-crumb__name {
+  padding: 2px 4px;
+  margin: -2px -4px;
+  border-radius: 6px;
+}
+
+.repo-title__name:hover,
+.repo-crumb__name:hover {
+  background: var(--bg-soft);
+  text-decoration: none;
 }
 
 /* GitHub 风格的仓库可见性标签：圆角胶囊、细边框、弱化文字。 */
