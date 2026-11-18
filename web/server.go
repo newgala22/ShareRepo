@@ -60,6 +60,8 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /dashboard", s.dashboard)
 	mux.HandleFunc("POST /dashboard/repos", s.createRepo)
 	mux.HandleFunc("POST /dashboard/repos/{id}/about", s.updateRepoAbout)
+	mux.HandleFunc("POST /dashboard/repos/{id}/rename", s.renameRepo)
+	mux.HandleFunc("POST /dashboard/repos/{id}/delete", s.deleteRepo)
 	mux.HandleFunc("POST /dashboard/shares", s.createShare)
 	mux.HandleFunc("POST /dashboard/shares/{id}/revoke", s.revokeShare)
 	mux.HandleFunc("POST /dashboard/shares/{id}/restore", s.restoreShare)

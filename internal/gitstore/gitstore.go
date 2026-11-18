@@ -29,6 +29,11 @@ func (s *Store) Path(ownerID, repoID int64) string {
 	return filepath.Join(s.root, fmt.Sprint(ownerID), fmt.Sprintf("%d.git", repoID))
 }
 
+// Delete 删除磁盘上的裸仓库目录。
+func (s *Store) Delete(ownerID, repoID int64) error {
+	return os.RemoveAll(s.Path(ownerID, repoID))
+}
+
 // Create initialises a bare repository with a single default branch.
 func (s *Store) Create(ownerID, repoID int64) (string, error) {
 	path := s.Path(ownerID, repoID)

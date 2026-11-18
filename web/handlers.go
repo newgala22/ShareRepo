@@ -272,6 +272,85 @@ func (s *Server) updateRepoAbout(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, repoBase(repo.OwnerUsername, repo.Name), http.StatusSeeOther)
 }
 
+// renameRepo 修改仓库名；磁盘上的裸仓库按 ID 存放，改名不需要移动文件。
+func (s *Server) renameRepo(w http.ResponseWriter, r *http.Request) {
+	cu := s.requireUser(w, r)
+	if cu == nil {
+		return
+	}
+	if !s.checkCSRF(r) {
+		http.Error(w, "invalid csrf token", http.StatusForbidden)
+		return
+	}
+
+	repoID, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		s.dashboardWithError(w, r, cu, "仓库不存在", http.StatusNotFound)
+		return
+	}
+	repo, err := s.st.RepoByID(r.Context(), repoID)
+	if err != nil || repo.OwnerID != cu.User.ID {
+		s.dashboardWithError(w, r, cu, "仓库不存在", http.StatusNotFound)
+		return
+	}
+
+	name := strings.TrimSpace(r.PostFormValue("name"))
+	if !repoNamePattern.MatchString(name) {
+		s.dashboardWithError(w, r, cu, "仓库名只能包含小写字母、数字、点、下划线和连字符，且以字母或数字开头", http.StatusBadRequest)
+		return
+	}
+	if name == repo.Name {
+		http.Redirect(w, r, "/dashboard#repos", http.StatusSeeOther)
+		return
+	}
+
+	if ok, err := s.st.RenameRepo(r.Context(), cu.User.ID, repoID, name); err != nil || !ok {
+		slog.Error("rename repo", "err", err, "repo_id", repoID)
+		s.dashboardWithError(w, r, cu, "仓库名已存在或修改失败", http.StatusConflict)
+		return
+	}
+	// 页面内提交时由前端刷新当前页面（刷新会保留滚动位置），避免跳转锚点导致视口跳动。
+	if r.Header.Get("X-Requested-With") == "fetch" {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	http.Redirect(w, r, "/dashboard#repos", http.StatusSeeOther)
+}
+
+// deleteRepo 删除仓库记录（分享与访客记录随外键级联删除）以及磁盘上的裸仓库。
+func (s *Server) deleteRepo(w http.ResponseWriter, r *http.Request) {
+	cu := s.requireUser(w, r)
+	if cu == nil {
+		return
+	}
+	if !s.checkCSRF(r) {
+		http.Error(w, "invalid csrf token", http.StatusForbidden)
+		return
+	}
+
+	repoID, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		s.dashboardWithError(w, r, cu, "仓库不存在", http.StatusNotFound)
+		return
+	}
+	repo, err := s.st.RepoByID(r.Context(), repoID)
+	if err != nil || repo.OwnerID != cu.User.ID {
+		s.dashboardWithError(w, r, cu, "仓库不存在", http.StatusNotFound)
+		return
+	}
+
+	if err := s.st.DeleteRepo(r.Context(), repo.ID); err != nil {
+		slog.Error("delete repo row", "err", err, "repo_id", repo.ID)
+		s.dashboardWithError(w, r, cu, "删除仓库失败，请稍后重试", http.StatusInternalServerError)
+		return
+	}
+	// 数据库记录已删除，磁盘清理失败只记录日志，避免向用户返回误导性错误。
+	if err := s.git.Delete(repo.OwnerID, repo.ID); err != nil {
+		slog.Error("delete bare repo", "err", err, "repo_id", repo.ID)
+	}
+	http.Redirect(w, r, "/dashboard#repos", http.StatusSeeOther)
+}
+
 // normalizeWebsite 去掉首尾空白；缺少协议时补 https://，方便直接输入域名。
 func normalizeWebsite(raw string) string {
 	website := strings.TrimSpace(raw)

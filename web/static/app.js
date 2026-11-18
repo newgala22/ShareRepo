@@ -115,20 +115,28 @@
 
   document.addEventListener("submit", function (ev) {
     var form = ev.target.closest
-      ? ev.target.closest("form[data-share-action], form[data-visit-action]")
+      ? ev.target.closest("form[data-share-action], form[data-visit-action], form[data-repo-action]")
       : null;
     if (!form) {
       return;
     }
     ev.preventDefault();
     closeMenus();
-    var action = form.hasAttribute("data-visit-action")
-      ? function () {
-          deleteVisit(form);
-        }
-      : function () {
-          shareAction(form);
-        };
+    var action;
+    if (form.hasAttribute("data-visit-action")) {
+      action = function () {
+        deleteVisit(form);
+      };
+    } else if (form.hasAttribute("data-repo-action")) {
+      // 删除仓库等整页操作确认后直接提交表单。
+      action = function () {
+        form.submit();
+      };
+    } else {
+      action = function () {
+        shareAction(form);
+      };
+    }
     // 删除等不可恢复的操作先弹窗确认。
     if (form.hasAttribute("data-confirm") && confirmDialog) {
       askConfirm(form, action);
@@ -232,6 +240,50 @@
           throw new Error("missing shares panel");
         }
         current.replaceWith(next);
+      });
+  }
+
+  // 重命名在页面内提交，成功后刷新当前页面；刷新会保留滚动位置，
+  // 不再跳转到带 #repos 锚点的地址，避免视口跳动。
+  document.addEventListener("submit", function (ev) {
+    var form = ev.target.closest ? ev.target.closest("form.repo-menu__rename-form") : null;
+    if (!form) {
+      return;
+    }
+    ev.preventDefault();
+    renameRepo(form);
+  });
+
+  function renameRepo(form) {
+    var btn = form.querySelector('button[type="submit"]');
+    if (btn) {
+      btn.disabled = true;
+    }
+    fetch(form.getAttribute("action"), {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-Requested-With": "fetch"
+      },
+      body: new URLSearchParams(new FormData(form)).toString(),
+      credentials: "same-origin"
+    })
+      .then(function (res) {
+        if (!res.ok) {
+          throw new Error("rename repo failed");
+        }
+        // 去掉地址里的 #repos 锚点，避免刷新时浏览器再次滚动到仓库区块。
+        if (location.hash) {
+          history.replaceState(null, "", location.pathname + location.search);
+        }
+        location.reload();
+      })
+      .catch(function () {
+        // 校验失败或请求出错时退回普通提交，由服务端渲染错误提示。
+        if (btn) {
+          btn.disabled = false;
+        }
+        form.submit();
       });
   }
 

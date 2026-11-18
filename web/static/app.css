@@ -322,6 +322,7 @@ pre {
   color: var(--fg);
 }
 
+
 /* 图标按钮的悬浮提示，文字来自 data-tip。 */
 .btn--quiet::after,
 .btn--muted::after {
@@ -612,6 +613,33 @@ pre {
 
 .repo-list li:last-child {
   border-bottom: 0;
+}
+
+/* 仓库操作菜单：在「⋯」面板内提供改名输入与删除。 */
+.repo-menu .menu__panel {
+  width: 220px;
+  gap: 6px;
+}
+
+/* 「重命名」菜单项展开后才显示输入框。 */
+.repo-menu__rename > summary {
+  list-style: none;
+}
+
+.repo-menu__rename > summary::-webkit-details-marker {
+  display: none;
+}
+
+.repo-menu__rename-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 6px 0 0;
+  padding: 0 4px 4px;
+}
+
+.repo-menu__rename-form .input {
+  width: 100%;
 }
 
 .code {

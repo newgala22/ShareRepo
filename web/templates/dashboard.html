@@ -25,7 +25,32 @@
     <li>
       <div class="repo-list__head">
         <a href="/{{$.User.Username}}/{{.Name}}">{{.Name}}</a>
-        <span class="muted">{{.DefaultBranch}}</span>
+        <details class="menu repo-menu">
+          <summary class="btn btn--icon btn--quiet" data-tip="更多操作" aria-label="更多操作">
+            <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true">
+              <circle cx="3.5" cy="8" r="1.2"/>
+              <circle cx="8" cy="8" r="1.2"/>
+              <circle cx="12.5" cy="8" r="1.2"/>
+            </svg>
+          </summary>
+          <div class="menu__panel">
+            <details class="repo-menu__rename">
+              <summary class="menu__item">重命名</summary>
+              <form class="repo-menu__rename-form" method="post" action="/dashboard/repos/{{.ID}}/rename">
+                <input type="hidden" name="csrf" value="{{$.CSRF}}">
+                <input class="input" type="text" name="name" value="{{.Name}}" maxlength="64" required
+                       pattern="[a-z0-9][a-z0-9._-]{0,63}" aria-label="仓库名">
+                <button class="menu__item" type="submit">保存</button>
+              </form>
+            </details>
+            <form method="post" action="/dashboard/repos/{{.ID}}/delete" data-repo-action data-confirm
+                  data-confirm-title="删除仓库"
+                  data-confirm-message="删除后仓库代码、分享链接与访客记录都会一并清除，且不可恢复。确定删除吗？">
+              <input type="hidden" name="csrf" value="{{$.CSRF}}">
+              <button class="menu__item menu__item--danger" type="submit">删除仓库</button>
+            </form>
+          </div>
+        </details>
       </div>
     </li>
     {{end}}

@@ -126,6 +126,23 @@ func (s *Store) DeleteRepo(ctx context.Context, id int64) error {
 	return err
 }
 
+// RenameRepo 更新仓库名，并在 SQL 中校验仓库归属。
+// 磁盘上的裸仓库按 ID 存放，改名不需要移动文件。
+func (s *Store) RenameRepo(ctx context.Context, ownerID, repoID int64, name string) (bool, error) {
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE repos SET name = ? WHERE id = ? AND owner_id = ?`,
+		name, repoID, ownerID,
+	)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return n > 0, nil
+}
+
 // UpdateRepoAbout 更新仓库描述与官网地址，同样在 SQL 中校验仓库归属。
 func (s *Store) UpdateRepoAbout(ctx context.Context, ownerID, repoID int64, description, website string) (bool, error) {
 	res, err := s.db.ExecContext(ctx,
