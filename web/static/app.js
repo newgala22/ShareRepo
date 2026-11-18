@@ -375,8 +375,13 @@
       var row = btns[k].closest(".diff-expand-row");
       if (row) {
         row.hidden = true;
-      } else {
-        btns[k].hidden = true;
+        continue;
+      }
+      btns[k].hidden = true;
+      // 头行的展开按钮全部收起后，整行连同 @@ 范围文字一起隐藏，与 GitHub 一致。
+      var head = btns[k].closest(".diff-hunk-row");
+      if (head && !head.querySelector(".diff-expand-btn:not([hidden])")) {
+        head.hidden = true;
       }
     }
   }

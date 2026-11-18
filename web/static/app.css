@@ -1846,6 +1846,11 @@ a.diff-file-path:hover {
   border-bottom: 1px solid var(--border);
 }
 
+/* 上下文展开完后头行整体收起，显式覆盖 display: flex。 */
+.diff-hunk-row[hidden] {
+  display: none;
+}
+
 .diff-hunk-actions {
   flex: 0 0 52px;
   display: flex;
