@@ -31,19 +31,37 @@
     autoUnlock(gate);
   }
 
-  // 复制按钮用事件委托，分享面板整块替换后依然生效。
+  // 复制、分支选择与访客面板的点击统一委托到 document，面板被原地替换后依然生效。
   document.addEventListener("click", function (ev) {
-    var btn = ev.target.closest ? ev.target.closest("[data-copy]") : null;
-    if (btn) {
-      copyText(btn);
-    }
-  });
+    var target = ev.target;
 
-  // 「⋯」菜单同一时间只展开一个，点击外部区域或按 Esc 收起。
-  document.addEventListener("click", function (ev) {
+    // 分支数量按钮与分支选择器是兄弟节点，先处理再收起其他菜单，
+    // 否则刚打开的选择器会被「点击外部关闭菜单」的逻辑收起。
+    var branchBtn = target.closest && target.closest("[data-branch-toggle]");
+    if (branchBtn) {
+      ev.preventDefault();
+      var select = document.querySelector(branchBtn.getAttribute("data-branch-toggle"));
+      if (select) {
+        select.open = !select.open;
+      }
+      return;
+    }
+
+    var copyBtn = target.closest && target.closest("[data-copy]");
+    if (copyBtn) {
+      copyText(copyBtn);
+    }
+
+    // 访客记录的排序与刷新按钮不带 href，避免悬停时左下角出现链接预览。
+    var visitsBtn = target.closest && target.closest("[data-visits-url]");
+    if (visitsBtn) {
+      reloadVisits(visitsBtn.getAttribute("data-visits-url"), true);
+    }
+
+    // 「⋯」菜单同一时间只展开一个，点击外部区域收起。
     var menus = document.querySelectorAll(".menu[open]");
     for (var i = 0; i < menus.length; i++) {
-      if (!menus[i].contains(ev.target)) {
+      if (!menus[i].contains(target)) {
         menus[i].removeAttribute("open");
       }
     }
@@ -54,26 +72,6 @@
       closeMenus();
     }
   });
-
-  // 分支数量按钮点击时展开/收起分支选择器；捕获阶段先处理并阻止冒泡，
-  // 避免刚打开就被「点击外部关闭菜单」的逻辑收起。
-  document.addEventListener(
-    "click",
-    function (ev) {
-      var btn = ev.target.closest ? ev.target.closest("[data-branch-toggle]") : null;
-      if (!btn) {
-        return;
-      }
-      var select = document.querySelector(btn.getAttribute("data-branch-toggle"));
-      if (!select) {
-        return;
-      }
-      ev.preventDefault();
-      ev.stopPropagation();
-      select.open = !select.open;
-    },
-    true
-  );
 
   function closeMenus() {
     var menus = document.querySelectorAll(".menu[open]");
@@ -113,13 +111,35 @@
     });
   }
 
+  // 所有需要在页面内提交的表单统一在此分发，按表单上的标记选择处理方式。
   document.addEventListener("submit", function (ev) {
-    var form = ev.target.closest
-      ? ev.target.closest("form[data-share-action], form[data-visit-action], form[data-repo-action]")
-      : null;
+    var form = ev.target.closest ? ev.target.closest("form") : null;
     if (!form) {
       return;
     }
+
+    // 创建分享：成功后原地更新分享列表并弹出结果，避免整页重载导致滚动。
+    if (form.hasAttribute("data-share-create")) {
+      ev.preventDefault();
+      createShare(form);
+      return;
+    }
+
+    // 重命名：成功后刷新页面并保留滚动位置，不再跳到 #repos 锚点。
+    if (form.classList.contains("repo-menu__rename-form")) {
+      ev.preventDefault();
+      renameRepo(form);
+      return;
+    }
+
+    if (
+      !form.hasAttribute("data-share-action") &&
+      !form.hasAttribute("data-visit-action") &&
+      !form.hasAttribute("data-repo-action")
+    ) {
+      return;
+    }
+
     ev.preventDefault();
     closeMenus();
     var action;
@@ -159,13 +179,15 @@
     confirmDialog.showModal();
   }
 
-  function shareAction(form) {
-    closeMenus();
+  // 统一的异步表单提交：禁用提交按钮并 POST 表单数据。
+  // 成功时返回响应，由调用方决定如何更新页面；失败时恢复按钮并退回普通提交，
+  // 由服务端渲染错误提示。
+  function postForm(form) {
     var btn = form.querySelector('button[type="submit"]');
     if (btn) {
       btn.disabled = true;
     }
-    fetch(form.getAttribute("action"), {
+    return fetch(form.getAttribute("action"), {
       method: "POST",
       headers: {
         "Content-Type": "application/x-www-form-urlencoded",
@@ -176,48 +198,60 @@
     })
       .then(function (res) {
         if (!res.ok) {
-          throw new Error("share action failed");
+          throw new Error("form submit failed");
         }
-        refreshShares().catch(function () {
-          // 操作已生效但刷新失败时，退回整页加载。
-          location.href = "/dashboard" + location.search;
-        });
+        return res;
       })
       .catch(function () {
-        // 出错时回退到普通提交，由服务端给出错误提示。
         if (btn) {
           btn.disabled = false;
         }
         form.submit();
+        return null;
       });
+  }
+
+  function shareAction(form) {
+    closeMenus();
+    postForm(form).then(function (res) {
+      if (!res) {
+        return;
+      }
+      refreshShares().catch(function () {
+        // 操作已生效但刷新失败时，退回整页加载。
+        location.href = "/dashboard" + location.search;
+      });
+    });
   }
 
   // 删除访客记录后只刷新访客面板。
   function deleteVisit(form) {
-    var btn = form.querySelector('button[type="submit"]');
-    if (btn) {
-      btn.disabled = true;
-    }
-    fetch(form.getAttribute("action"), {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/x-www-form-urlencoded",
-        "X-Requested-With": "fetch"
-      },
-      body: new URLSearchParams(new FormData(form)).toString(),
-      credentials: "same-origin"
-    })
+    postForm(form).then(function (res) {
+      if (!res) {
+        return;
+      }
+      reloadVisits("/dashboard" + location.search, false);
+    });
+  }
+
+  // 拉取页面并取出指定面板原地替换，避免整页重载。
+  function replacePanel(url, id) {
+    return fetch(url, { credentials: "same-origin" })
       .then(function (res) {
         if (!res.ok) {
-          throw new Error("delete visit failed");
+          throw new Error("load " + id + " panel failed");
         }
-        reloadVisits("/dashboard" + location.search, false);
+        return res.text();
       })
-      .catch(function () {
-        if (btn) {
-          btn.disabled = false;
+      .then(function (html) {
+        var doc = new DOMParser().parseFromString(html, "text/html");
+        var next = doc.getElementById(id);
+        var current = document.getElementById(id);
+        if (!next || !current) {
+          throw new Error("missing " + id + " panel");
         }
-        form.submit();
+        current.replaceWith(next);
+        return next;
       });
   }
 
@@ -225,77 +259,21 @@
   // 必须固定请求 /dashboard：创建分享后的地址是 POST 的 /dashboard/shares，
   // 按当前地址刷新会 404 并触发整页重载，浏览器可能重放 POST。
   function refreshShares() {
-    return fetch("/dashboard" + location.search, { credentials: "same-origin" })
-      .then(function (res) {
-        if (!res.ok) {
-          throw new Error("load shares failed");
-        }
-        return res.text();
-      })
-      .then(function (html) {
-        var doc = new DOMParser().parseFromString(html, "text/html");
-        var next = doc.getElementById("shares");
-        var current = document.getElementById("shares");
-        if (!next || !current) {
-          throw new Error("missing shares panel");
-        }
-        current.replaceWith(next);
-      });
+    return replacePanel("/dashboard" + location.search, "shares");
   }
-
-  // 重命名在页面内提交，成功后刷新当前页面；刷新会保留滚动位置，
-  // 不再跳转到带 #repos 锚点的地址，避免视口跳动。
-  document.addEventListener("submit", function (ev) {
-    var form = ev.target.closest ? ev.target.closest("form.repo-menu__rename-form") : null;
-    if (!form) {
-      return;
-    }
-    ev.preventDefault();
-    renameRepo(form);
-  });
 
   function renameRepo(form) {
-    var btn = form.querySelector('button[type="submit"]');
-    if (btn) {
-      btn.disabled = true;
-    }
-    fetch(form.getAttribute("action"), {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/x-www-form-urlencoded",
-        "X-Requested-With": "fetch"
-      },
-      body: new URLSearchParams(new FormData(form)).toString(),
-      credentials: "same-origin"
-    })
-      .then(function (res) {
-        if (!res.ok) {
-          throw new Error("rename repo failed");
-        }
-        // 去掉地址里的 #repos 锚点，避免刷新时浏览器再次滚动到仓库区块。
-        if (location.hash) {
-          history.replaceState(null, "", location.pathname + location.search);
-        }
-        location.reload();
-      })
-      .catch(function () {
-        // 校验失败或请求出错时退回普通提交，由服务端渲染错误提示。
-        if (btn) {
-          btn.disabled = false;
-        }
-        form.submit();
-      });
+    postForm(form).then(function (res) {
+      if (!res) {
+        return;
+      }
+      // 去掉地址里的 #repos 锚点，避免刷新时浏览器再次滚动到仓库区块。
+      if (location.hash) {
+        history.replaceState(null, "", location.pathname + location.search);
+      }
+      location.reload();
+    });
   }
-
-  // 创建分享改为页面内提交：成功后原地更新分享列表并弹出结果，避免整页重载导致滚动。
-  document.addEventListener("submit", function (ev) {
-    var form = ev.target.closest ? ev.target.closest("form[data-share-create]") : null;
-    if (!form) {
-      return;
-    }
-    ev.preventDefault();
-    createShare(form);
-  });
 
   // 有效期选择「自定义」时展开天数输入框。
   var expirySelect = document.getElementById("share-expiry");
@@ -314,26 +292,17 @@
   }
 
   function createShare(form) {
-    var btn = form.querySelector('button[type="submit"]');
-    if (btn) {
-      btn.disabled = true;
-    }
-    fetch(form.getAttribute("action"), {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/x-www-form-urlencoded",
-        "X-Requested-With": "fetch"
-      },
-      body: new URLSearchParams(new FormData(form)).toString(),
-      credentials: "same-origin"
-    })
+    postForm(form)
       .then(function (res) {
-        if (!res.ok) {
-          throw new Error("create share failed");
+        if (!res) {
+          return;
         }
         return res.text();
       })
       .then(function (html) {
+        if (!html) {
+          return;
+        }
         var doc = new DOMParser().parseFromString(html, "text/html");
         var nextDialog = doc.getElementById("share-dialog");
         if (!nextDialog) {
@@ -355,10 +324,12 @@
         }
       })
       .catch(function () {
-        // 失败时退回普通提交，由服务端渲染错误提示。
+        // 响应缺少分享弹窗时退回普通提交，由服务端渲染错误提示。
         form.submit();
       })
       .then(function () {
+        // 创建表单在成功后仍留在页面上，恢复按钮以便继续创建。
+        var btn = form.querySelector('button[type="submit"]');
         if (btn) {
           btn.disabled = false;
         }
@@ -525,33 +496,9 @@
   }
 
   // 访客记录面板的排序与刷新改为页面内替换，避免整页重载时闪一下。
-  // 按钮不带 href，悬停时浏览器不会在左下角显示链接地址预览。
-  if (document.getElementById("visits")) {
-    document.addEventListener("click", function (ev) {
-      var btn = ev.target.closest ? ev.target.closest("[data-visits-url]") : null;
-      if (!btn) {
-        return;
-      }
-      reloadVisits(btn.getAttribute("data-visits-url"), true);
-    });
-  }
-
   function reloadVisits(url, scroll) {
-    fetch(url, { credentials: "same-origin" })
-      .then(function (res) {
-        if (!res.ok) {
-          throw new Error("load visits failed");
-        }
-        return res.text();
-      })
-      .then(function (html) {
-        var doc = new DOMParser().parseFromString(html, "text/html");
-        var next = doc.getElementById("visits");
-        var current = document.getElementById("visits");
-        if (!next || !current) {
-          throw new Error("missing visits panel");
-        }
-        current.replaceWith(next);
+    replacePanel(url, "visits")
+      .then(function (next) {
         history.replaceState(null, "", url);
         if (scroll) {
           next.scrollIntoView({ block: "start" });
