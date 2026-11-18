@@ -53,7 +53,7 @@ func newShareFixture(t *testing.T, password string) *shareFixture {
 	if err != nil {
 		t.Fatalf("create user: %v", err)
 	}
-	repo, err := st.CreateRepo(ctx, user.ID, "demo")
+	repo, err := st.CreateRepo(ctx, user.ID, "demo", "")
 	if err != nil {
 		t.Fatalf("create repo: %v", err)
 	}
@@ -199,7 +199,7 @@ func TestOwnerAndStrangerAccess(t *testing.T) {
 	}
 
 	// 从未分享过的仓库：匿名访问引导登录，其他登录用户视为不存在，所有者照常进入。
-	if _, err := f.st.CreateRepo(ctx, f.user.ID, "private"); err != nil {
+	if _, err := f.st.CreateRepo(ctx, f.user.ID, "private", ""); err != nil {
 		t.Fatalf("create private repo: %v", err)
 	}
 	rec = doRequest(t, f.handler, http.MethodGet, "/gala/private", nil)

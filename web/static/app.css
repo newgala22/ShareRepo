@@ -592,18 +592,6 @@ pre {
   gap: 12px;
 }
 
-.repo-desc-form {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 8px;
-}
-
-.repo-desc-form .input {
-  flex: 1;
-  min-width: 0;
-}
-
 .repo-list li:last-child {
   border-bottom: 0;
 }
@@ -1715,6 +1703,51 @@ summary.tree-nav__row::-webkit-details-marker {
   color: var(--muted);
   font-size: 11px;
   font-weight: 500;
+}
+
+/* 文件头右上角的行数统计：绿色新增、红色删除，右侧附 5 格占比条（与 GitHub 一致）。 */
+.diff-file-stat {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  font-weight: 500;
+  white-space: normal;
+}
+
+.diff-stat-nums {
+  display: inline-flex;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.diff-stat-add {
+  color: var(--accent);
+}
+
+.diff-stat-del {
+  color: var(--danger);
+}
+
+.diff-stat-blocks {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.diff-stat-block {
+  width: 8px;
+  height: 8px;
+  border-radius: 1px;
+  background: var(--border);
+}
+
+.diff-stat-block--add {
+  background: var(--accent);
+}
+
+.diff-stat-block--del {
+  background: var(--danger);
 }
 
 /* 相邻小块直接相接，由 hunk 头行自然分隔，与 GitHub 一致。 */

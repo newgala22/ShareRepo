@@ -10,6 +10,8 @@
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <input class="input" type="text" name="name" placeholder="repo-name" required
            pattern="[a-z0-9][a-z0-9._-]{0,63}">
+    <input class="input" type="text" name="description" maxlength="350"
+           placeholder="仓库描述（可选，展示在仓库页右侧 About）">
     <button class="btn" type="submit">创建</button>
   </form>
   <p class="muted hint">只能使用小写字母、数字、点、下划线和连字符。</p>
@@ -25,12 +27,6 @@
         <a href="/{{$.User.Username}}/{{.Name}}">{{.Name}}</a>
         <span class="muted">{{.DefaultBranch}}</span>
       </div>
-      <form class="repo-desc-form" method="post" action="/dashboard/repos/{{.ID}}/description">
-        <input type="hidden" name="csrf" value="{{$.CSRF}}">
-        <input class="input" type="text" name="description" value="{{.Description}}" maxlength="350"
-               placeholder="仓库描述（展示在仓库页右侧 About）">
-        <button class="btn btn--ghost btn--sm" type="submit">保存</button>
-      </form>
     </li>
     {{end}}
   </ul>

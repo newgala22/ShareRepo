@@ -99,10 +99,10 @@ func (s *Store) UsernameTaken(ctx context.Context, username string) (bool, error
 }
 
 // CreateRepo 创建仓库记录，默认分支固定为 main；磁盘上的裸仓库由 gitstore 初始化。
-func (s *Store) CreateRepo(ctx context.Context, ownerID int64, name string) (*Repo, error) {
+func (s *Store) CreateRepo(ctx context.Context, ownerID int64, name, description string) (*Repo, error) {
 	res, err := s.db.ExecContext(ctx,
-		`INSERT INTO repos (owner_id, name, default_branch, created_at) VALUES (?, ?, 'main', ?)`,
-		ownerID, name, time.Now().Unix(),
+		`INSERT INTO repos (owner_id, name, description, default_branch, created_at) VALUES (?, ?, ?, 'main', ?)`,
+		ownerID, name, description, time.Now().Unix(),
 	)
 	if err != nil {
 		return nil, err
@@ -115,6 +115,7 @@ func (s *Store) CreateRepo(ctx context.Context, ownerID int64, name string) (*Re
 		ID:            id,
 		OwnerID:       ownerID,
 		Name:          name,
+		Description:   description,
 		DefaultBranch: "main",
 		CreatedAt:     time.Now(),
 	}, nil
@@ -123,22 +124,6 @@ func (s *Store) CreateRepo(ctx context.Context, ownerID int64, name string) (*Re
 func (s *Store) DeleteRepo(ctx context.Context, id int64) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM repos WHERE id = ?`, id)
 	return err
-}
-
-// UpdateRepoDescription 更新仓库描述，并在 SQL 中校验仓库归属，避免越权修改。
-func (s *Store) UpdateRepoDescription(ctx context.Context, ownerID, repoID int64, description string) (bool, error) {
-	res, err := s.db.ExecContext(ctx,
-		`UPDATE repos SET description = ? WHERE id = ? AND owner_id = ?`,
-		description, repoID, ownerID,
-	)
-	if err != nil {
-		return false, err
-	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return false, err
-	}
-	return n > 0, nil
 }
 
 // UpdateRepoAbout 更新仓库描述与官网地址，同样在 SQL 中校验仓库归属。

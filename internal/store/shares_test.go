@@ -26,7 +26,7 @@ func seedRepo(t *testing.T, st *Store) (*User, *Repo) {
 	if err != nil {
 		t.Fatalf("create user: %v", err)
 	}
-	repo, err := st.CreateRepo(ctx, user.ID, "demo")
+	repo, err := st.CreateRepo(ctx, user.ID, "demo", "")
 	if err != nil {
 		t.Fatalf("create repo: %v", err)
 	}

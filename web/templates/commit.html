@@ -30,6 +30,17 @@
       {{if eq $f.Status "deleted"}}<span class="diff-tag">删除</span>{{end}}
       {{if eq $f.Status "renamed"}}<span class="diff-tag">重命名</span>{{end}}
       {{if eq $f.Status "binary"}}<span class="diff-tag">二进制</span>{{end}}
+      {{if or $f.Additions $f.Deletions}}
+      <span class="diff-file-stat" title="新增 {{$f.Additions}} 行，删除 {{$f.Deletions}} 行">
+        <span class="diff-stat-nums">
+          <span class="diff-stat-add">+{{$f.Additions}}</span>
+          {{if $f.Deletions}}<span class="diff-stat-del">-{{$f.Deletions}}</span>{{end}}
+        </span>
+        <span class="diff-stat-blocks" aria-hidden="true">
+          {{range $b := $f.StatBlocks}}<span class="diff-stat-block{{if eq $b "add"}} diff-stat-block--add{{else if eq $b "del"}} diff-stat-block--del{{end}}"></span>{{end}}
+        </span>
+      </span>
+      {{end}}
     </div>
     {{if $f.Hunks}}
     {{range $h := $f.Hunks}}

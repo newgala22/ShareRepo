@@ -283,6 +283,9 @@ type diffHunk struct {
 	BottomGap string
 }
 
+// diffStatBlocks 是文件头变更占比条的格数，与 GitHub 保持一致。
+const diffStatBlocks = 5
+
 type diffFile struct {
 	Path    string
 	OldPath string
@@ -290,6 +293,11 @@ type diffFile struct {
 	// Status：""（普通改动）/ added / deleted / renamed / binary
 	Status string
 	Hunks  []diffHunk
+	// Additions/Deletions 是本文件新增、删除的行数。
+	Additions int
+	Deletions int
+	// StatBlocks 是文件头右上角的 5 格变更占比条：add / del / ""（中性）。
+	StatBlocks [diffStatBlocks]string
 }
 
 type commitPageData struct {
@@ -1212,9 +1220,11 @@ func parseDiff(text string) []diffFile {
 		case '-':
 			dels = append(dels, diffCell{Kind: "del", LineNo: oldNo, Text: line[1:]})
 			oldNo++
+			cur.Deletions++
 		case '+':
 			adds = append(adds, diffCell{Kind: "add", LineNo: newNo, Text: line[1:]})
 			newNo++
+			cur.Additions++
 		case ' ':
 			flush()
 			text := line[1:]
@@ -1239,7 +1249,55 @@ func parseDiff(text string) []diffFile {
 		}
 		files[i].Hunks = hunks
 	}
+
+	maxChange := 0
+	for _, f := range files {
+		if n := f.Additions + f.Deletions; n > maxChange {
+			maxChange = n
+		}
+	}
+	for i := range files {
+		files[i].StatBlocks = buildDiffStatBlocks(files[i].Additions, files[i].Deletions, maxChange)
+	}
 	return files
+}
+
+// buildDiffStatBlocks 生成文件头右上角的 5 格变更占比条，仿照 GitHub：
+// 先按整个 diff 的最大变更量缩放该文件占几格（至少 1 格），
+// 再按新增、删除行数比例把这几格分成绿色与红色，剩余补中性色；
+// 有变更的一侧至少占一格，避免小改动按比例取整后整条都是空白。
+func buildDiffStatBlocks(additions, deletions, maxChange int) [diffStatBlocks]string {
+	var blocks [diffStatBlocks]string
+	total := additions + deletions
+	if total == 0 || maxChange <= 0 {
+		return blocks
+	}
+
+	filled := (total*diffStatBlocks + maxChange/2) / maxChange
+	if filled < 1 {
+		filled = 1
+	}
+	if filled > diffStatBlocks {
+		filled = diffStatBlocks
+	}
+
+	green := additions * filled / total
+	red := deletions * filled / total
+	if additions > 0 && green == 0 {
+		green = 1
+	}
+	if deletions > 0 && red == 0 {
+		red = 1
+	}
+
+	for i := 0; i < green+red && i < diffStatBlocks; i++ {
+		if i < green {
+			blocks[i] = "add"
+		} else {
+			blocks[i] = "del"
+		}
+	}
+	return blocks
 }
 
 // buildDiffTree 把变更文件路径组织成目录树，供提交页左侧的文件导航复用仓库文件树样式。

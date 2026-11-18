@@ -214,7 +214,13 @@ func (s *Server) createRepo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	repo, err := s.st.CreateRepo(r.Context(), cu.User.ID, name)
+	description := strings.TrimSpace(r.PostFormValue("description"))
+	if utf8.RuneCountInString(description) > 350 {
+		s.dashboardWithError(w, r, cu, "仓库描述不能超过 350 个字符", http.StatusBadRequest)
+		return
+	}
+
+	repo, err := s.st.CreateRepo(r.Context(), cu.User.ID, name, description)
 	if err != nil {
 		slog.Error("create repo row", "err", err)
 		s.dashboardWithError(w, r, cu, "仓库名已存在或创建失败", http.StatusConflict)
@@ -231,40 +237,6 @@ func (s *Server) createRepo(w http.ResponseWriter, r *http.Request) {
 	}
 
 	http.Redirect(w, r, "/"+cu.User.Username+"/"+name, http.StatusSeeOther)
-}
-
-// updateRepoDescription 更新当前用户某个仓库的描述，描述展示在代码页右侧 About 中。
-func (s *Server) updateRepoDescription(w http.ResponseWriter, r *http.Request) {
-	cu := s.requireUser(w, r)
-	if cu == nil {
-		return
-	}
-	if !s.checkCSRF(r) {
-		http.Error(w, "invalid csrf token", http.StatusForbidden)
-		return
-	}
-
-	repoID, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err != nil {
-		s.dashboardWithError(w, r, cu, "仓库不存在", http.StatusNotFound)
-		return
-	}
-	description := strings.TrimSpace(r.PostFormValue("description"))
-	if utf8.RuneCountInString(description) > 350 {
-		s.dashboardWithError(w, r, cu, "仓库描述不能超过 350 个字符", http.StatusBadRequest)
-		return
-	}
-	ok, err := s.st.UpdateRepoDescription(r.Context(), cu.User.ID, repoID, description)
-	if err != nil {
-		slog.Error("update repo description", "err", err)
-		s.dashboardWithError(w, r, cu, "保存仓库描述失败", http.StatusInternalServerError)
-		return
-	}
-	if !ok {
-		s.dashboardWithError(w, r, cu, "仓库不存在", http.StatusNotFound)
-		return
-	}
-	http.Redirect(w, r, "/dashboard#repos", http.StatusSeeOther)
 }
 
 // updateRepoAbout 保存代码页 About 中的描述与官网地址，保存后回到仓库首页。
