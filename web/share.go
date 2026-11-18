@@ -48,16 +48,6 @@ func repoBase(owner, name string) string {
 	return "/" + url.PathEscape(owner) + "/" + url.PathEscape(name)
 }
 
-// legacyShare 兼容早期以随机 ID 生成的分享链接，永久跳转到仓库地址。
-func (s *Server) legacyShare(w http.ResponseWriter, r *http.Request) {
-	share, err := s.st.ShareByID(r.Context(), r.PathValue("id"))
-	if err != nil || !shareActive(share) {
-		s.shareGone(w, r)
-		return
-	}
-	http.Redirect(w, r, repoBase(share.OwnerName, share.RepoName), http.StatusMovedPermanently)
-}
-
 // repoUnlock 校验分享密码，成功后写入解锁 Cookie；fetch 请求返回 JSON，普通表单提交则重定向。
 // 同一个仓库可能有多条分享，密码与哪一条匹配就解锁哪一条。
 func (s *Server) repoUnlock(w http.ResponseWriter, r *http.Request) {
@@ -400,64 +390,6 @@ func shareMatchesPassword(share *store.Share, password string) bool {
 	}
 	return share.Password.Valid &&
 		subtle.ConstantTimeCompare([]byte(share.Password.String), []byte(password)) == 1
-}
-
-// mergeDuplicateShares 合并历史数据中同一仓库、同一密码的重复分享记录，
-// 让旧版本产生的多个相同链接在控制台只显示一条。
-func (s *Server) mergeDuplicateShares(ctx context.Context) error {
-	shares, err := s.st.ListAllShares(ctx)
-	if err != nil {
-		return err
-	}
-
-	groups := make(map[string][]store.Share)
-	keys := make([]string, 0, len(shares))
-	for _, share := range shares {
-		key := s.shareLinkKey(share)
-		if _, ok := groups[key]; !ok {
-			keys = append(keys, key)
-		}
-		groups[key] = append(groups[key], share)
-	}
-
-	merged := 0
-	for _, key := range keys {
-		group := groups[key]
-		if len(group) < 2 {
-			continue
-		}
-		keep := &group[0]
-		for i := range group {
-			if shareActive(&group[i]) {
-				keep = &group[i]
-				break
-			}
-		}
-		drops := make([]string, 0, len(group)-1)
-		for i := range group {
-			if group[i].ID != keep.ID {
-				drops = append(drops, group[i].ID)
-			}
-		}
-		if err := s.st.MergeShares(ctx, keep.ID, drops); err != nil {
-			return fmt.Errorf("merge shares for %s: %w", key, err)
-		}
-		merged += len(drops)
-	}
-	// 合并会真正删除重复记录，这里留一条日志便于事后追溯「链接怎么变少了」。
-	if merged > 0 {
-		slog.Info("merged duplicate share links", "removed", merged, "kept_groups", len(keys))
-	}
-	return nil
-}
-
-// shareLinkKey 返回分享链接的去重键：同一个仓库、同一个密码视为同一条链接。
-func (s *Server) shareLinkKey(share store.Share) string {
-	repo := strconv.FormatInt(share.RepoID, 10)
-	if !share.Password.Valid {
-		return repo + "|"
-	}
-	return repo + "|p:" + share.Password.String
 }
 
 // hasShare 判断分享 ID 是否在给定列表中，用于校验访客 Cookie 对应的分享是否仍有效。

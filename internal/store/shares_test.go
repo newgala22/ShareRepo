@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"errors"
 	"path/filepath"
 	"testing"
 	"time"
@@ -135,9 +134,5 @@ func TestMergeSharesCombinesVisitsAndCounts(t *testing.T) {
 	}
 	if len(visits) != 1 || visits[0].ShareID != keep.ID {
 		t.Fatalf("visits after merge = %#v", visits)
-	}
-
-	if _, err := st.ShareByID(ctx, drop.ID); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("dropped share should be gone, err = %v", err)
 	}
 }

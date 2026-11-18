@@ -26,7 +26,7 @@ func Open(path string) (*sql.DB, error) {
 	}
 	if _, err := conn.Exec(schema); err != nil {
 		conn.Close()
-		return nil, fmt.Errorf("migrate: %w", err)
+		return nil, fmt.Errorf("apply schema: %w", err)
 	}
 	return conn, nil
 }
@@ -86,8 +86,6 @@ CREATE TABLE IF NOT EXISTS shares (
 	password      TEXT,
 	expires_at    INTEGER,
 	revoked_at    INTEGER,
-	view_count    INTEGER NOT NULL DEFAULT 0,
-	last_view_at  INTEGER,
 	created_at    INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS shares_repo_id ON shares(repo_id);

@@ -58,7 +58,7 @@ func newShareFixture(t *testing.T, password string) *shareFixture {
 		t.Fatalf("create repo: %v", err)
 	}
 
-	share, err := st.CreateShare(ctx, "legacy-id", repo.ID, password, nil)
+	share, err := st.CreateShare(ctx, "share-1", repo.ID, password, nil)
 	if err != nil {
 		t.Fatalf("create share: %v", err)
 	}
@@ -107,17 +107,6 @@ func TestShareLinkUsesRepoPath(t *testing.T) {
 	}
 }
 
-func TestLegacyShareRedirectsToRepoLink(t *testing.T) {
-	f := newShareFixture(t, "")
-	rec := doRequest(t, f.handler, http.MethodGet, "/s/legacy-id", nil)
-	if rec.Code != http.StatusMovedPermanently {
-		t.Fatalf("status = %d, want 301", rec.Code)
-	}
-	if loc := rec.Header().Get("Location"); loc != "/gala/demo" {
-		t.Fatalf("location = %q, want /gala/demo", loc)
-	}
-}
-
 func TestShareGateRequiresPassword(t *testing.T) {
 	f := newShareFixture(t, "secret1")
 
@@ -129,7 +118,7 @@ func TestShareGateRequiresPassword(t *testing.T) {
 	if !strings.Contains(page, `action="/gala/demo/unlock"`) {
 		t.Fatalf("gate page lacks unlock action: %s", page)
 	}
-	if strings.Contains(page, "legacy-id") {
+	if strings.Contains(page, "share-1") {
 		t.Fatalf("gate page leaks the internal share id")
 	}
 
@@ -182,9 +171,6 @@ func TestShareGoneForUnknownOrRevokedRepo(t *testing.T) {
 	}
 	if rec := doRequest(t, f.handler, http.MethodGet, "/gala/demo/tree/main", nil); rec.Code != http.StatusNotFound {
 		t.Fatalf("revoked tree status = %d, want 404", rec.Code)
-	}
-	if rec := doRequest(t, f.handler, http.MethodGet, "/s/legacy-id", nil); rec.Code != http.StatusNotFound {
-		t.Fatalf("revoked legacy status = %d, want 404", rec.Code)
 	}
 }
 
@@ -333,47 +319,6 @@ func TestCreateShareReusesSamePassword(t *testing.T) {
 	}
 	if got := unlockShareID(t, f.handler, "secret1"); got != f.share.ID {
 		t.Fatalf("unlocked share %q, want %q", got, f.share.ID)
-	}
-}
-
-func TestMergeDuplicateShares(t *testing.T) {
-	f := newShareFixture(t, "")
-	ctx := context.Background()
-
-	dup, err := f.st.CreateShare(ctx, "dup-share", f.repo.ID, "", nil)
-	if err != nil {
-		t.Fatalf("create duplicate share: %v", err)
-	}
-	if err := f.st.CreateVisit(ctx, "visit-old", f.share.ID, f.repo.ID,
-		"203.0.113.9", "浙江省", "ua", time.Now()); err != nil {
-		t.Fatalf("create visit: %v", err)
-	}
-
-	server := &Server{cfg: config.Config{Secret: "test-secret"}, st: f.st}
-	if err := server.mergeDuplicateShares(ctx); err != nil {
-		t.Fatalf("merge duplicate shares: %v", err)
-	}
-
-	shares, err := f.st.ListSharesByRepo(ctx, f.repo.ID)
-	if err != nil {
-		t.Fatalf("list shares: %v", err)
-	}
-	if len(shares) != 1 {
-		t.Fatalf("share count = %d, want 1", len(shares))
-	}
-	if shares[0].ID != dup.ID {
-		t.Fatalf("kept share = %q, want the newest %q", shares[0].ID, dup.ID)
-	}
-	if shares[0].VisitCount != 1 {
-		t.Fatalf("visit count = %d, want 1", shares[0].VisitCount)
-	}
-
-	visits, err := f.st.ListVisitsByOwner(ctx, f.user.ID, 10, false)
-	if err != nil {
-		t.Fatalf("list visits: %v", err)
-	}
-	if len(visits) != 1 || visits[0].ShareID != dup.ID {
-		t.Fatalf("visits after merge = %#v", visits)
 	}
 }
 

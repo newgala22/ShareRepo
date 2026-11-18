@@ -69,16 +69,6 @@ func (s *Store) CreateShare(ctx context.Context, id string, repoID int64, passwo
 	}, nil
 }
 
-// ShareByID 按分享 ID 查询分享，并带出所属仓库名称、所有者与默认分支。
-func (s *Store) ShareByID(ctx context.Context, id string) (*Share, error) {
-	row := s.db.QueryRowContext(ctx, shareSelect+` WHERE s.id = ?`, id)
-	share, err := scanShare(row)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrNotFound
-	}
-	return share, err
-}
-
 // UpdateShare 更新已有分享的密码与有效期并清除撤销状态；用于复用一个已存在的分享链接。
 func (s *Store) UpdateShare(ctx context.Context, id string, password string, expiresAt *time.Time) error {
 	var pw sql.NullString
@@ -110,11 +100,6 @@ func (s *Store) ListSharesByRepo(ctx context.Context, repoID int64) ([]Share, er
 func (s *Store) ListSharesByOwner(ctx context.Context, ownerID int64) ([]Share, error) {
 	return s.queryShares(ctx,
 		shareSelect+` WHERE r.owner_id = ? ORDER BY s.created_at DESC, s.rowid DESC`, ownerID)
-}
-
-// ListAllShares 返回全部分享记录，按创建时间倒序，用于启动时合并历史重复链接。
-func (s *Store) ListAllShares(ctx context.Context) ([]Share, error) {
-	return s.queryShares(ctx, shareSelect+` ORDER BY s.created_at DESC, s.rowid DESC`)
 }
 
 // MergeShares 把重复的分享合并到 keepID：访客记录改挂到保留记录后删除多余记录，

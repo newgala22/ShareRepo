@@ -219,14 +219,14 @@ func TestDashboardShowsVisitsAndSortToggle(t *testing.T) {
 	ctx := context.Background()
 
 	// 写入两条时间不同的访客记录，用于校验排序与切换按钮。
-	if err := f.st.CreateVisit(ctx, "visit-old", "legacy-id", f.repo.ID,
+	if err := f.st.CreateVisit(ctx, "visit-old", "share-1", f.repo.ID,
 		"203.0.113.7", "浙江省", "Mozilla/5.0", time.Now().Add(-2*time.Minute)); err != nil {
 		t.Fatalf("create visit: %v", err)
 	}
 	if err := f.st.AddVisitDuration(ctx, "visit-old", 65000, time.Now()); err != nil {
 		t.Fatalf("add duration: %v", err)
 	}
-	if err := f.st.CreateVisit(ctx, "visit-new", "legacy-id", f.repo.ID,
+	if err := f.st.CreateVisit(ctx, "visit-new", "share-1", f.repo.ID,
 		"203.0.113.8", "江苏省", "curl/8", time.Now()); err != nil {
 		t.Fatalf("create visit: %v", err)
 	}

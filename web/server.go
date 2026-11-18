@@ -2,10 +2,8 @@
 package web
 
 import (
-	"context"
 	"database/sql"
 	"io/fs"
-	"log/slog"
 	"net/http"
 
 	"sharerepo/internal/config"
@@ -42,10 +40,6 @@ func New(cfg config.Config, database *sql.DB, git *gitstore.Store) (http.Handler
 		static:       http.FileServerFS(sub),
 		assetVersion: staticVersion(),
 	}
-	// 合并旧版本留下的重复分享记录，避免控制台出现多个相同链接。
-	if err := s.mergeDuplicateShares(context.Background()); err != nil {
-		slog.Warn("merge duplicate shares", "err", err)
-	}
 	mux := http.NewServeMux()
 	s.routes(mux)
 	return s.withSession(mux), nil
@@ -81,8 +75,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /git/{owner}/{repo}/git-upload-pack", s.gitUploadPack)
 
 	// 分享地址就是仓库地址（/用户名/仓库名），和 GitHub 保持一致：
-	// 所有者看到可管理视图，其他访问者按分享设置校验。早期随机 ID 链接会跳转到新地址。
-	mux.HandleFunc("GET /s/{id}", s.legacyShare)
+	// 所有者看到可管理视图，其他访问者按分享设置校验。
 	mux.HandleFunc("POST /{owner}/{repo}/unlock", s.repoUnlock)
 	mux.HandleFunc("POST /{owner}/{repo}/visit/ping", s.visitPing)
 	mux.HandleFunc("GET /{owner}/{repo}", s.repoLanding)
