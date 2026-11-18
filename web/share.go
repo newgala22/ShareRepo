@@ -118,8 +118,8 @@ func (s *Server) createShare(w http.ResponseWriter, r *http.Request) {
 	}
 
 	password := strings.TrimSpace(r.PostFormValue("password"))
-	if password != "" && (len([]rune(password)) < 4 || len([]rune(password)) > 64) {
-		s.renderDashboard(w, r, cu, http.StatusBadRequest, "密码长度需在 4 到 64 个字符之间", "", false)
+	if len([]rune(password)) > 64 {
+		s.renderDashboard(w, r, cu, http.StatusBadRequest, "访问密码不能超过 64 个字符", "", false)
 		return
 	}
 

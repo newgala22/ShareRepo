@@ -365,6 +365,29 @@ func TestCreateShareWithCustomExpiry(t *testing.T) {
 	}
 }
 
+func TestCreateShareAllowsShortPassword(t *testing.T) {
+	f := newShareFixture(t, "")
+	rec := doRequest(t, f.handler, http.MethodPost, "/dashboard/shares", url.Values{
+		"csrf":     {f.csrf},
+		"repo_id":  {strconv.FormatInt(f.repo.ID, 10)},
+		"password": {"a"},
+		"days":     {"7"},
+	}, f.session)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	shares, err := f.st.ListSharesByRepo(context.Background(), f.repo.ID)
+	if err != nil {
+		t.Fatalf("list shares: %v", err)
+	}
+	for i := range shares {
+		if shares[i].Password.String == "a" {
+			return
+		}
+	}
+	t.Fatalf("short password share missing: %#v", shares)
+}
+
 // unlockShareID 用指定密码解锁仓库，并返回解锁 Cookie 中记录的分享 ID。
 func unlockShareID(t *testing.T, handler http.Handler, password string) string {
 	t.Helper()
