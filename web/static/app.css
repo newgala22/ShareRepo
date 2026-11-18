@@ -1696,6 +1696,16 @@ summary.tree-nav__row::-webkit-details-marker {
   white-space: pre;
 }
 
+/* 文件头部的路径可点击，跳到本次提交里的对应文件；悬停时才显示下划线。 */
+a.diff-file-path {
+  color: inherit;
+  text-decoration: none;
+}
+
+a.diff-file-path:hover {
+  text-decoration: underline;
+}
+
 .diff-tag {
   padding: 0 6px;
   border: 1px solid var(--border);

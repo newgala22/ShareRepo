@@ -25,7 +25,7 @@
       {{range $i, $f := .Diff}}
       <div class="diff-file" id="diff-{{$i}}">
     <div class="diff-file-head">
-      <span class="diff-file-path">{{$f.Path}}</span>
+      {{if $f.Link}}<a class="diff-file-path" href="{{$f.Link}}">{{$f.Path}}</a>{{else}}<span class="diff-file-path">{{$f.Path}}</span>{{end}}
       {{if eq $f.Status "added"}}<span class="diff-tag">新增</span>{{end}}
       {{if eq $f.Status "deleted"}}<span class="diff-tag">删除</span>{{end}}
       {{if eq $f.Status "renamed"}}<span class="diff-tag">重命名</span>{{end}}

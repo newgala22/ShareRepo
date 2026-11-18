@@ -298,6 +298,8 @@ type diffFile struct {
 	Deletions int
 	// StatBlocks 是文件头右上角的 5 格变更占比条：add / del / ""（中性）。
 	StatBlocks [diffStatBlocks]string
+	// Link 是文件头部路径跳转到本次提交中该文件内容的链接；删除的文件为空。
+	Link string
 }
 
 type commitPageData struct {
@@ -646,6 +648,13 @@ func (s *Server) renderCommit(w http.ResponseWriter, r *http.Request, v *viewer)
 			d.Err = "无法生成这次提交的 diff"
 		} else {
 			d.Diff = parseDiff(text)
+			// 文件头部的路径指向本次提交里的对应文件；删除的文件已不存在，保持纯文本。
+			for i := range d.Diff {
+				f := &d.Diff[i]
+				if f.Status != "deleted" && f.NewPath != "" {
+					f.Link = view.treeLink(commit.Hash, f.NewPath)
+				}
+			}
 			d.DiffTree = buildDiffTree(d.Diff)
 		}
 	}
