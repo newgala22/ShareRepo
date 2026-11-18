@@ -74,7 +74,13 @@
 
 {{if .NewShare}}
 <dialog class="dialog" id="share-dialog" aria-labelledby="share-dialog-title">
-  <h2 id="share-dialog-title">{{if .ShareReused}}已有分享链接{{else}}分享已创建{{end}}</h2>
+  <button class="btn btn--icon btn--quiet dialog__close" type="button" data-dialog-close
+          aria-label="关闭">
+    <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+      <path d="M4 4l8 8M12 4l-8 8"/>
+    </svg>
+  </button>
+  <h2 id="share-dialog-title">{{if .ShareReused}}已有分享链接{{else}}成功创建新的分享{{end}}</h2>
   {{if .ShareReused}}
   <p class="muted">同一仓库中相同密码（无密码视为相同）只会保留一条链接，已沿用原链接并更新有效期，无需重复创建。</p>
   {{else}}
@@ -83,9 +89,6 @@
   <div class="copy-row">
     <code class="token" id="new-share">{{.NewShare}}</code>
     <button class="btn btn--ghost btn--sm" type="button" data-copy="{{.NewShare}}">复制</button>
-  </div>
-  <div class="dialog__actions">
-    <button class="btn btn--sm" type="button" data-dialog-close>关闭</button>
   </div>
 </dialog>
 {{end}}

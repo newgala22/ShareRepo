@@ -1872,6 +1872,7 @@ summary.tree-nav__row::-webkit-details-marker {
 }
 
 .dialog {
+  position: relative;
   width: min(560px, calc(100vw - 32px));
   padding: 20px;
   border: 1px solid var(--border);
@@ -1893,6 +1894,24 @@ summary.tree-nav__row::-webkit-details-marker {
   justify-content: flex-end;
   gap: 8px;
   margin-top: 16px;
+}
+
+/* 弹窗右上角的关闭按钮。 */
+.dialog__close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+}
+
+/* 关闭按钮不需要悬浮提示，避免获得焦点时出现黑条。 */
+.dialog__close::after {
+  content: none;
+}
+
+/* 弹窗打开时关闭按钮会自动获得焦点，这里不显示焦点框。 */
+.dialog__close:focus,
+.dialog__close:focus-visible {
+  outline: none;
 }
 
 .share-list {
