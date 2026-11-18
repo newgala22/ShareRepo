@@ -17,7 +17,6 @@ import (
 	"strings"
 	"time"
 
-	"sharerepo/internal/auth"
 	"sharerepo/internal/store"
 )
 
@@ -105,7 +104,7 @@ func (s *Server) repoUnlock(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, treeURL, http.StatusSeeOther)
 }
 
-// createShare 为当前用户的仓库创建分享，可选密码与有效期；密码既存 argon2 哈希用于校验，也存可解密副本用于展示。
+// createShare 为当前用户的仓库创建分享，可选密码与有效期；访问密码以明文存储，用于校验与展示。
 // 同一个仓库可以有多条链接，靠访问密码区分；相同密码只会保留一条记录。
 func (s *Server) createShare(w http.ResponseWriter, r *http.Request) {
 	cu := s.requireUser(w, r)
@@ -150,23 +149,7 @@ func (s *Server) createShare(w http.ResponseWriter, r *http.Request) {
 		expiresAt = &t
 	}
 
-	var hash, encrypted string
-	if password != "" {
-		hash, err = auth.HashPassword(password)
-		if err != nil {
-			slog.Error("hash share password", "err", err)
-			s.renderDashboard(w, r, cu, http.StatusInternalServerError, "创建分享失败", "", false)
-			return
-		}
-		encrypted, err = auth.EncryptSecret(s.cfg.Secret, password)
-		if err != nil {
-			slog.Error("encrypt share password", "err", err)
-			s.renderDashboard(w, r, cu, http.StatusInternalServerError, "创建分享失败", "", false)
-			return
-		}
-	}
-
-	reused, err := s.saveShare(r.Context(), repo.ID, hash, encrypted, password, expiresAt)
+	reused, err := s.saveShare(r.Context(), repo.ID, password, expiresAt)
 	if err != nil {
 		slog.Error("create share", "err", err)
 		s.renderDashboard(w, r, cu, http.StatusInternalServerError, "创建分享失败", "", false)
@@ -183,7 +166,7 @@ func (s *Server) createShare(w http.ResponseWriter, r *http.Request) {
 // saveShare 写入分享设置：同一个仓库中相同密码只保留一条记录，
 // 命中已有链接时更新有效期并恢复有效，避免产生多个相同链接。
 // 返回值 reused 表示复用了已有链接，调用方据此提示「链接已存在」。
-func (s *Server) saveShare(ctx context.Context, repoID int64, passwordHash, passwordEnc, password string, expiresAt *time.Time) (reused bool, err error) {
+func (s *Server) saveShare(ctx context.Context, repoID int64, password string, expiresAt *time.Time) (reused bool, err error) {
 	shares, err := s.st.ListSharesByRepo(ctx, repoID)
 	if err != nil {
 		return false, err
@@ -203,10 +186,10 @@ func (s *Server) saveShare(ctx context.Context, repoID int64, passwordHash, pass
 		drops = append(drops, share.ID)
 	}
 	if keep == nil {
-		_, err = s.insertShare(ctx, repoID, passwordHash, passwordEnc, expiresAt)
+		_, err = s.insertShare(ctx, repoID, password, expiresAt)
 		return false, err
 	}
-	if err := s.st.UpdateShare(ctx, keep.ID, passwordHash, passwordEnc, expiresAt); err != nil {
+	if err := s.st.UpdateShare(ctx, keep.ID, password, expiresAt); err != nil {
 		return true, err
 	}
 	return true, s.st.MergeShares(ctx, keep.ID, drops)
@@ -279,14 +262,14 @@ func (s *Server) deleteShare(w http.ResponseWriter, r *http.Request) {
 }
 
 // insertShare 生成随机分享 ID 并写入数据库，ID 冲突（UNIQUE）时重新生成。
-func (s *Server) insertShare(ctx context.Context, repoID int64, passwordHash, passwordEnc string, expiresAt *time.Time) (*store.Share, error) {
+func (s *Server) insertShare(ctx context.Context, repoID int64, password string, expiresAt *time.Time) (*store.Share, error) {
 	for i := 0; i < 4; i++ {
 		buf := make([]byte, 16)
 		if _, err := rand.Read(buf); err != nil {
 			return nil, err
 		}
 		id := base64.RawURLEncoding.EncodeToString(buf)
-		share, err := s.st.CreateShare(ctx, id, repoID, passwordHash, passwordEnc, expiresAt)
+		share, err := s.st.CreateShare(ctx, id, repoID, password, expiresAt)
 		if err == nil {
 			return share, nil
 		}
@@ -378,7 +361,7 @@ func (s *Server) landingShare(r *http.Request, shares []store.Share) *store.Shar
 // passwordlessShare 返回最新的无密码分享；多条无密码链接效果相同，取最近创建的一条。
 func passwordlessShare(shares []store.Share) *store.Share {
 	for i := range shares {
-		if !shares[i].PasswordHash.Valid {
+		if !shares[i].Password.Valid {
 			return &shares[i]
 		}
 	}
@@ -393,7 +376,7 @@ func (s *Server) repoIsPublic(ctx context.Context, repoID int64) bool {
 		return false
 	}
 	for i := range shares {
-		if !shares[i].PasswordHash.Valid && shareActive(&shares[i]) {
+		if !shares[i].Password.Valid && shareActive(&shares[i]) {
 			return true
 		}
 	}
@@ -413,9 +396,10 @@ func matchShare(shares []store.Share, password string) *store.Share {
 // shareMatchesPassword 判断既有分享是否使用同一个访问密码；空密码对应无密码分享。
 func shareMatchesPassword(share *store.Share, password string) bool {
 	if password == "" {
-		return !share.PasswordHash.Valid
+		return !share.Password.Valid
 	}
-	return share.PasswordHash.Valid && auth.VerifyPassword(share.PasswordHash.String, password)
+	return share.Password.Valid &&
+		subtle.ConstantTimeCompare([]byte(share.Password.String), []byte(password)) == 1
 }
 
 // mergeDuplicateShares 合并历史数据中同一仓库、同一密码的重复分享记录，
@@ -429,12 +413,7 @@ func (s *Server) mergeDuplicateShares(ctx context.Context) error {
 	groups := make(map[string][]store.Share)
 	keys := make([]string, 0, len(shares))
 	for _, share := range shares {
-		key, ok := s.shareLinkKey(share)
-		if !ok {
-			// 读不出明文密码就无法判断是否重复，跳过而不是猜测；合并会删除记录。
-			slog.Warn("skip merging share without readable password", "share", share.ID)
-			continue
-		}
+		key := s.shareLinkKey(share)
 		if _, ok := groups[key]; !ok {
 			keys = append(keys, key)
 		}
@@ -473,20 +452,12 @@ func (s *Server) mergeDuplicateShares(ctx context.Context) error {
 }
 
 // shareLinkKey 返回分享链接的去重键：同一个仓库、同一个密码视为同一条链接。
-// 密码读不出来时返回 ok=false，调用方跳过该条：合并会删除记录，不能在信息不全时下判断。
-func (s *Server) shareLinkKey(share store.Share) (key string, ok bool) {
+func (s *Server) shareLinkKey(share store.Share) string {
 	repo := strconv.FormatInt(share.RepoID, 10)
-	if !share.PasswordHash.Valid {
-		return repo + "|", true
+	if !share.Password.Valid {
+		return repo + "|"
 	}
-	if !share.PasswordEnc.Valid {
-		return "", false
-	}
-	password, err := auth.DecryptSecret(s.cfg.Secret, share.PasswordEnc.String)
-	if err != nil {
-		return "", false
-	}
-	return repo + "|p:" + password, true
+	return repo + "|p:" + share.Password.String
 }
 
 // hasShare 判断分享 ID 是否在给定列表中，用于校验访客 Cookie 对应的分享是否仍有效。
@@ -537,10 +508,8 @@ func (s *Server) shareRows(shares []store.Share) []shareRow {
 			CanRevoke:  status == "有效",
 			CanRestore: status == "已撤销",
 		}
-		if sh.PasswordEnc.Valid {
-			if password, err := auth.DecryptSecret(s.cfg.Secret, sh.PasswordEnc.String); err == nil && password != "" {
-				row.Link += "#p=" + url.PathEscape(password)
-			}
+		if sh.Password.Valid {
+			row.Link += "#p=" + url.PathEscape(sh.Password.String)
 		}
 		rows = append(rows, row)
 	}

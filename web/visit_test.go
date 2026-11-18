@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"sharerepo/internal/auth"
 	"sharerepo/internal/config"
 )
 
@@ -161,15 +160,7 @@ func TestVisitsTrackPerShareLink(t *testing.T) {
 	f := newShareFixture(t, "")
 	ctx := context.Background()
 
-	hash, err := auth.HashPassword("pass2")
-	if err != nil {
-		t.Fatalf("hash password: %v", err)
-	}
-	encrypted, err := auth.EncryptSecret("test-secret", "pass2")
-	if err != nil {
-		t.Fatalf("encrypt password: %v", err)
-	}
-	second, err := f.st.CreateShare(ctx, "second-share", f.repo.ID, hash, encrypted, nil)
+	second, err := f.st.CreateShare(ctx, "second-share", f.repo.ID, "pass2", nil)
 	if err != nil {
 		t.Fatalf("create second share: %v", err)
 	}

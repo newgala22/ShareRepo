@@ -32,7 +32,7 @@ func main() {
 			os.Exit(1)
 		}
 		cfg.Secret = hex.EncodeToString(buf)
-		slog.Warn("SHAREREPO_SECRET 未设置，已生成临时密钥；重启后分享 Cookie 与会话内的分享密码将失效",
+		slog.Warn("SHAREREPO_SECRET 未设置，已生成临时密钥；重启后登录会话与分享解锁 Cookie 将失效",
 			"fix", "在项目根目录 .env 或环境变量中固定 SHAREREPO_SECRET（用 openssl rand -hex 32 生成）")
 	}
 

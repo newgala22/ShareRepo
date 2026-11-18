@@ -8,7 +8,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// Open 以 WAL 模式打开 SQLite（单写连接），并执行建表与增量迁移。
+// Open 以 WAL 模式打开 SQLite（单写连接），并建表。
 func Open(path string) (*sql.DB, error) {
 	dsn := fmt.Sprintf(
 		"file:%s?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)",
@@ -24,9 +24,9 @@ func Open(path string) (*sql.DB, error) {
 		conn.Close()
 		return nil, fmt.Errorf("ping sqlite: %w", err)
 	}
-	if err := migrate(conn); err != nil {
+	if _, err := conn.Exec(schema); err != nil {
 		conn.Close()
-		return nil, err
+		return nil, fmt.Errorf("migrate: %w", err)
 	}
 	return conn, nil
 }
@@ -72,6 +72,8 @@ CREATE TABLE IF NOT EXISTS repos (
 	id             INTEGER PRIMARY KEY AUTOINCREMENT,
 	owner_id       INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
 	name           TEXT NOT NULL,
+	description    TEXT NOT NULL DEFAULT '',
+	website        TEXT NOT NULL DEFAULT '',
 	default_branch TEXT NOT NULL DEFAULT 'main',
 	size_bytes     INTEGER NOT NULL DEFAULT 0,
 	created_at     INTEGER NOT NULL,
@@ -81,8 +83,7 @@ CREATE TABLE IF NOT EXISTS repos (
 CREATE TABLE IF NOT EXISTS shares (
 	id            TEXT PRIMARY KEY,
 	repo_id       INTEGER NOT NULL REFERENCES repos(id) ON DELETE CASCADE,
-	password_hash TEXT,
-	password_enc  TEXT,
+	password      TEXT,
 	expires_at    INTEGER,
 	revoked_at    INTEGER,
 	view_count    INTEGER NOT NULL DEFAULT 0,
@@ -107,64 +108,3 @@ CREATE INDEX IF NOT EXISTS visits_share_id ON visits(share_id);
 CREATE INDEX IF NOT EXISTS visits_repo_id ON visits(repo_id);
 CREATE INDEX IF NOT EXISTS visits_started_at ON visits(started_at);
 `
-
-// migrate 建表并对旧版本数据库做增量迁移，保证已有数据可平滑升级。
-func migrate(conn *sql.DB) error {
-	if _, err := conn.Exec(schema); err != nil {
-		return fmt.Errorf("migrate: %w", err)
-	}
-	// Databases created before password_enc existed need the column added.
-	if err := addColumn(conn, "shares", "password_enc", "TEXT"); err != nil {
-		return fmt.Errorf("migrate: %w", err)
-	}
-	// 早期版本升级后可能存在 password_enc 为空的带密码分享：这些记录的明文密码
-	// 已经不可恢复，但链接本身仍然有效（靠 password_hash 校验），因此保留而不删除，
-	// 控制台只是不再回显密码。绝不能在每次启动时清理数据。
-
-	// 仓库描述展示在代码页右侧 About 中，由所有者自行编辑。
-	if err := addColumn(conn, "repos", "description", "TEXT NOT NULL DEFAULT ''"); err != nil {
-		return fmt.Errorf("migrate: %w", err)
-	}
-	// 仓库官网地址同样展示在 About 中，与 GitHub 的 Website 字段一致。
-	if err := addColumn(conn, "repos", "website", "TEXT NOT NULL DEFAULT ''"); err != nil {
-		return fmt.Errorf("migrate: %w", err)
-	}
-	return nil
-}
-
-// addColumn 通过 PRAGMA table_info 检查列是否已存在，不存在时才执行 ALTER TABLE。
-func addColumn(conn *sql.DB, table, column, columnType string) error {
-	rows, err := conn.Query("PRAGMA table_info(" + table + ")")
-	if err != nil {
-		return err
-	}
-	found := false
-	for rows.Next() {
-		var (
-			cid     int
-			name    string
-			ctype   string
-			notnull int
-			dflt    sql.NullString
-			pk      int
-		)
-		if err := rows.Scan(&cid, &name, &ctype, &notnull, &dflt, &pk); err != nil {
-			rows.Close()
-			return err
-		}
-		if name == column {
-			found = true
-			break
-		}
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return err
-	}
-	rows.Close()
-	if found {
-		return nil
-	}
-	_, err = conn.Exec("ALTER TABLE " + table + " ADD COLUMN " + column + " " + columnType)
-	return err
-}

@@ -58,16 +58,7 @@ func newShareFixture(t *testing.T, password string) *shareFixture {
 		t.Fatalf("create repo: %v", err)
 	}
 
-	var hash, encrypted string
-	if password != "" {
-		if hash, err = auth.HashPassword(password); err != nil {
-			t.Fatalf("hash password: %v", err)
-		}
-		if encrypted, err = auth.EncryptSecret("test-secret", password); err != nil {
-			t.Fatalf("encrypt password: %v", err)
-		}
-	}
-	share, err := st.CreateShare(ctx, "legacy-id", repo.ID, hash, encrypted, nil)
+	share, err := st.CreateShare(ctx, "legacy-id", repo.ID, password, nil)
 	if err != nil {
 		t.Fatalf("create share: %v", err)
 	}
@@ -349,7 +340,7 @@ func TestMergeDuplicateShares(t *testing.T) {
 	f := newShareFixture(t, "")
 	ctx := context.Background()
 
-	dup, err := f.st.CreateShare(ctx, "dup-share", f.repo.ID, "", "", nil)
+	dup, err := f.st.CreateShare(ctx, "dup-share", f.repo.ID, "", nil)
 	if err != nil {
 		t.Fatalf("create duplicate share: %v", err)
 	}
@@ -422,38 +413,5 @@ func TestShareRowsIncludesPasswordFragment(t *testing.T) {
 	}
 	if want := "http://example.test/gala/demo#p=s3cret"; rows[0].Link != want {
 		t.Fatalf("share link = %q, want %q", rows[0].Link, want)
-	}
-}
-
-// TestMergeDuplicateSharesSkipsUnreadablePasswords 保证密码解不开的分享不会被误合并删除。
-func TestMergeDuplicateSharesSkipsUnreadablePasswords(t *testing.T) {
-	f := newShareFixture(t, "")
-	ctx := context.Background()
-
-	hash, err := auth.HashPassword("pw")
-	if err != nil {
-		t.Fatalf("hash password: %v", err)
-	}
-	enc, err := auth.EncryptSecret("another-secret", "pw")
-	if err != nil {
-		t.Fatalf("encrypt password: %v", err)
-	}
-	for _, id := range []string{"unreadable-1", "unreadable-2"} {
-		if _, err := f.st.CreateShare(ctx, id, f.repo.ID, hash, enc, nil); err != nil {
-			t.Fatalf("create share %s: %v", id, err)
-		}
-	}
-
-	server := &Server{cfg: config.Config{Secret: "test-secret"}, st: f.st}
-	if err := server.mergeDuplicateShares(ctx); err != nil {
-		t.Fatalf("merge duplicate shares: %v", err)
-	}
-
-	shares, err := f.st.ListSharesByRepo(ctx, f.repo.ID)
-	if err != nil {
-		t.Fatalf("list shares: %v", err)
-	}
-	if len(shares) != 3 {
-		t.Fatalf("share count = %d, want 3 (fixture + 2 unreadable)", len(shares))
 	}
 }

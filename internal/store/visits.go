@@ -8,21 +8,21 @@ import (
 )
 
 // Visit 是一次访客会话：同一访客在分享页内连续浏览会复用同一条记录。
-// 访客归属于具体的分享链接，因此同时带出分享的加密密码用于展示对应链接。
+// 访客归属于具体的分享链接，因此同时带出分享密码用于展示对应链接。
 type Visit struct {
-	ID          string
-	ShareID     string
-	RepoID      int64
-	IP          string
-	Province    string
-	UserAgent   string
-	StartedAt   time.Time
-	LastSeenAt  time.Time
-	DurationMS  int64
-	PageViews   int64
-	RepoName    string
-	OwnerName   string
-	PasswordEnc sql.NullString
+	ID         string
+	ShareID    string
+	RepoID     int64
+	IP         string
+	Province   string
+	UserAgent  string
+	StartedAt  time.Time
+	LastSeenAt time.Time
+	DurationMS int64
+	PageViews  int64
+	RepoName   string
+	OwnerName  string
+	Password   sql.NullString
 }
 
 // CreateVisit 新建访客记录，起始时间与最近活跃时间都记为 now。
@@ -80,7 +80,7 @@ func (s *Store) ListVisitsByOwner(ctx context.Context, ownerID int64, limit int,
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT v.id, v.share_id, v.repo_id, v.ip, v.province, v.user_agent,
 		        v.started_at, v.last_seen_at, v.duration_ms, v.page_views,
-		        r.name, u.username, s.password_enc
+		        r.name, u.username, s.password
 		 FROM visits v
 		 JOIN repos r ON r.id = v.repo_id
 		 JOIN users u ON u.id = r.owner_id
@@ -100,7 +100,7 @@ func (s *Store) ListVisitsByOwner(ctx context.Context, ownerID int64, limit int,
 		if err := rows.Scan(
 			&v.ID, &v.ShareID, &v.RepoID, &v.IP, &v.Province, &v.UserAgent,
 			&started, &lastSeen, &v.DurationMS, &v.PageViews,
-			&v.RepoName, &v.OwnerName, &v.PasswordEnc,
+			&v.RepoName, &v.OwnerName, &v.Password,
 		); err != nil {
 			return nil, err
 		}

@@ -39,11 +39,11 @@ func TestListSharesByRepoReturnsEveryShare(t *testing.T) {
 	ctx := context.Background()
 	_, repo := seedRepo(t, st)
 
-	if _, err := st.CreateShare(ctx, "older", repo.ID, "hash-1", "enc-1", nil); err != nil {
+	if _, err := st.CreateShare(ctx, "older", repo.ID, "pw-1", nil); err != nil {
 		t.Fatalf("create older share: %v", err)
 	}
 	expires := time.Now().Add(48 * time.Hour)
-	if _, err := st.CreateShare(ctx, "newer", repo.ID, "hash-2", "enc-2", &expires); err != nil {
+	if _, err := st.CreateShare(ctx, "newer", repo.ID, "pw-2", &expires); err != nil {
 		t.Fatalf("create newer share: %v", err)
 	}
 
@@ -60,8 +60,8 @@ func TestListSharesByRepoReturnsEveryShare(t *testing.T) {
 	if shares[0].OwnerName != "gala" || shares[0].RepoName != "demo" {
 		t.Fatalf("share owner/repo = %q/%q", shares[0].OwnerName, shares[0].RepoName)
 	}
-	if shares[0].PasswordHash.String != "hash-2" || shares[0].PasswordEnc.String != "enc-2" {
-		t.Fatalf("share password fields = %#v", shares[0])
+	if shares[0].Password.String != "pw-2" {
+		t.Fatalf("share password = %#v", shares[0].Password)
 	}
 	if shares[0].ExpiresAt == nil || !shares[0].ExpiresAt.After(time.Now()) {
 		t.Fatalf("expires = %v", shares[0].ExpiresAt)
@@ -73,10 +73,10 @@ func TestListSharesByOwnerReturnsEveryShare(t *testing.T) {
 	ctx := context.Background()
 	_, repo := seedRepo(t, st)
 
-	if _, err := st.CreateShare(ctx, "older", repo.ID, "", "", nil); err != nil {
+	if _, err := st.CreateShare(ctx, "older", repo.ID, "", nil); err != nil {
 		t.Fatalf("create older share: %v", err)
 	}
-	if _, err := st.CreateShare(ctx, "newer", repo.ID, "", "", nil); err != nil {
+	if _, err := st.CreateShare(ctx, "newer", repo.ID, "", nil); err != nil {
 		t.Fatalf("create newer share: %v", err)
 	}
 
@@ -101,11 +101,11 @@ func TestMergeSharesCombinesVisitsAndCounts(t *testing.T) {
 	ctx := context.Background()
 	user, repo := seedRepo(t, st)
 
-	keep, err := st.CreateShare(ctx, "keep", repo.ID, "", "", nil)
+	keep, err := st.CreateShare(ctx, "keep", repo.ID, "", nil)
 	if err != nil {
 		t.Fatalf("create keep share: %v", err)
 	}
-	drop, err := st.CreateShare(ctx, "drop", repo.ID, "", "", nil)
+	drop, err := st.CreateShare(ctx, "drop", repo.ID, "", nil)
 	if err != nil {
 		t.Fatalf("create drop share: %v", err)
 	}

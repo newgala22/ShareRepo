@@ -11,8 +11,7 @@ import (
 type Share struct {
 	ID            string
 	RepoID        int64
-	PasswordHash  sql.NullString
-	PasswordEnc   sql.NullString
+	Password      sql.NullString
 	ExpiresAt     *time.Time
 	RevokedAt     *time.Time
 	VisitCount    int64
@@ -24,7 +23,7 @@ type Share struct {
 
 // shareSelect 是分享查询共用的字段与关联，调用方在末尾追加 WHERE 子句。
 // 访问次数直接取访客记录数，与访客列表使用同一套按 IP/时间窗口去重的口径。
-const shareSelect = `SELECT s.id, s.repo_id, s.password_hash, s.password_enc, s.expires_at, s.revoked_at,
+const shareSelect = `SELECT s.id, s.repo_id, s.password, s.expires_at, s.revoked_at,
         (SELECT COUNT(*) FROM visits v WHERE v.share_id = s.id), s.created_at, u.username, r.name, r.default_branch
  FROM shares s
  JOIN repos r ON r.id = s.repo_id
@@ -43,15 +42,11 @@ func (s *Store) RepoByID(ctx context.Context, id int64) (*Repo, error) {
 	return r, err
 }
 
-// CreateShare 写入分享记录；密码哈希用于校验，加密明文用于回显，空字符串表示无密码。
-func (s *Store) CreateShare(ctx context.Context, id string, repoID int64, passwordHash, passwordEnc string, expiresAt *time.Time) (*Share, error) {
-	var password sql.NullString
-	if passwordHash != "" {
-		password = sql.NullString{String: passwordHash, Valid: true}
-	}
-	var encrypted sql.NullString
-	if passwordEnc != "" {
-		encrypted = sql.NullString{String: passwordEnc, Valid: true}
+// CreateShare 写入分享记录；password 为明文访问密码，空字符串表示无密码。
+func (s *Store) CreateShare(ctx context.Context, id string, repoID int64, password string, expiresAt *time.Time) (*Share, error) {
+	var pw sql.NullString
+	if password != "" {
+		pw = sql.NullString{String: password, Valid: true}
 	}
 	var expires sql.NullInt64
 	if expiresAt != nil {
@@ -59,19 +54,18 @@ func (s *Store) CreateShare(ctx context.Context, id string, repoID int64, passwo
 	}
 	now := time.Now()
 	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO shares (id, repo_id, password_hash, password_enc, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
-		id, repoID, password, encrypted, expires, now.Unix(),
+		`INSERT INTO shares (id, repo_id, password, expires_at, created_at) VALUES (?, ?, ?, ?, ?)`,
+		id, repoID, pw, expires, now.Unix(),
 	)
 	if err != nil {
 		return nil, err
 	}
 	return &Share{
-		ID:           id,
-		RepoID:       repoID,
-		PasswordHash: password,
-		PasswordEnc:  encrypted,
-		ExpiresAt:    expiresAt,
-		CreatedAt:    now,
+		ID:        id,
+		RepoID:    repoID,
+		Password:  pw,
+		ExpiresAt: expiresAt,
+		CreatedAt: now,
 	}, nil
 }
 
@@ -86,14 +80,10 @@ func (s *Store) ShareByID(ctx context.Context, id string) (*Share, error) {
 }
 
 // UpdateShare 更新已有分享的密码与有效期并清除撤销状态；用于复用一个已存在的分享链接。
-func (s *Store) UpdateShare(ctx context.Context, id string, passwordHash, passwordEnc string, expiresAt *time.Time) error {
-	var password sql.NullString
-	if passwordHash != "" {
-		password = sql.NullString{String: passwordHash, Valid: true}
-	}
-	var encrypted sql.NullString
-	if passwordEnc != "" {
-		encrypted = sql.NullString{String: passwordEnc, Valid: true}
+func (s *Store) UpdateShare(ctx context.Context, id string, password string, expiresAt *time.Time) error {
+	var pw sql.NullString
+	if password != "" {
+		pw = sql.NullString{String: password, Valid: true}
 	}
 	var expires sql.NullInt64
 	if expiresAt != nil {
@@ -101,9 +91,9 @@ func (s *Store) UpdateShare(ctx context.Context, id string, passwordHash, passwo
 	}
 	_, err := s.db.ExecContext(ctx,
 		`UPDATE shares
-		 SET password_hash = ?, password_enc = ?, expires_at = ?, revoked_at = NULL
+		 SET password = ?, expires_at = ?, revoked_at = NULL
 		 WHERE id = ?`,
-		password, encrypted, expires, id,
+		pw, expires, id,
 	)
 	return err
 }
@@ -217,17 +207,16 @@ func (s *Store) DeleteShare(ctx context.Context, ownerID int64, id string) (bool
 
 func scanShare(sc interface{ Scan(...any) error }) (*Share, error) {
 	var sh Share
-	var password, encrypted sql.NullString
+	var password sql.NullString
 	var expires, revoked sql.NullInt64
 	var created int64
 	if err := sc.Scan(
-		&sh.ID, &sh.RepoID, &password, &encrypted, &expires, &revoked,
+		&sh.ID, &sh.RepoID, &password, &expires, &revoked,
 		&sh.VisitCount, &created, &sh.OwnerName, &sh.RepoName, &sh.DefaultBranch,
 	); err != nil {
 		return nil, err
 	}
-	sh.PasswordHash = password
-	sh.PasswordEnc = encrypted
+	sh.Password = password
 	sh.CreatedAt = time.Unix(created, 0)
 	if expires.Valid {
 		v := time.Unix(expires.Int64, 0)

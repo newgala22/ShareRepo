@@ -17,7 +17,6 @@ import (
 	"strings"
 	"time"
 
-	"sharerepo/internal/auth"
 	"sharerepo/internal/geoip"
 	"sharerepo/internal/store"
 )
@@ -210,10 +209,8 @@ func (s *Server) visitRows(visits []store.Visit) []visitRow {
 // visitShareLink 拼出访客对应的分享链接：带密码的分享会附加 #p= 片段。
 func (s *Server) visitShareLink(v store.Visit) string {
 	link := s.shareLink(v.OwnerName, v.RepoName)
-	if v.PasswordEnc.Valid {
-		if password, err := auth.DecryptSecret(s.cfg.Secret, v.PasswordEnc.String); err == nil && password != "" {
-			link += "#p=" + url.PathEscape(password)
-		}
+	if v.Password.Valid {
+		link += "#p=" + url.PathEscape(v.Password.String)
 	}
 	return link
 }
