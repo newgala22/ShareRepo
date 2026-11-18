@@ -322,6 +322,49 @@ func TestCreateShareReusesSamePassword(t *testing.T) {
 	}
 }
 
+func TestCreateShareWithCustomExpiry(t *testing.T) {
+	f := newShareFixture(t, "")
+	ctx := context.Background()
+
+	rec := doRequest(t, f.handler, http.MethodPost, "/dashboard/shares", url.Values{
+		"csrf":        {f.csrf},
+		"repo_id":     {strconv.FormatInt(f.repo.ID, 10)},
+		"password":    {"custom1"},
+		"days":        {"custom"},
+		"custom_days": {"14"},
+	}, f.session)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+
+	shares, err := f.st.ListSharesByRepo(ctx, f.repo.ID)
+	if err != nil {
+		t.Fatalf("list shares: %v", err)
+	}
+	var custom *store.Share
+	for i := range shares {
+		if shares[i].Password.String == "custom1" {
+			custom = &shares[i]
+		}
+	}
+	if custom == nil || custom.ExpiresAt == nil {
+		t.Fatalf("custom share missing expiry: %#v", custom)
+	}
+	if d := time.Until(*custom.ExpiresAt); d < 13*24*time.Hour || d > 15*24*time.Hour {
+		t.Fatalf("expiry = %v, want about 14 days", d)
+	}
+
+	rec = doRequest(t, f.handler, http.MethodPost, "/dashboard/shares", url.Values{
+		"csrf":        {f.csrf},
+		"repo_id":     {strconv.FormatInt(f.repo.ID, 10)},
+		"days":        {"custom"},
+		"custom_days": {"0"},
+	}, f.session)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid custom days status = %d, want 400", rec.Code)
+	}
+}
+
 // unlockShareID 用指定密码解锁仓库，并返回解锁 Cookie 中记录的分享 ID。
 func unlockShareID(t *testing.T, handler http.Handler, password string) string {
 	t.Helper()

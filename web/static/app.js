@@ -194,6 +194,22 @@
     createShare(form);
   });
 
+  // 有效期选择「自定义」时展开天数输入框。
+  var expirySelect = document.getElementById("share-expiry");
+  var customExpiry = document.getElementById("custom-expiry");
+  if (expirySelect && customExpiry) {
+    var customDaysInput = customExpiry.querySelector("input");
+    var syncCustomExpiry = function () {
+      var custom = expirySelect.value === "custom";
+      customExpiry.hidden = !custom;
+      if (customDaysInput) {
+        customDaysInput.required = custom;
+      }
+    };
+    expirySelect.addEventListener("change", syncCustomExpiry);
+    syncCustomExpiry();
+  }
+
   function createShare(form) {
     var btn = form.querySelector('button[type="submit"]');
     if (btn) {

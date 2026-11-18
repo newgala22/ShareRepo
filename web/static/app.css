@@ -511,6 +511,10 @@ pre {
   gap: 6px;
 }
 
+.field[hidden] {
+  display: none;
+}
+
 .field span {
   font-size: 13px;
   font-weight: 500;

@@ -123,15 +123,25 @@ func (s *Server) createShare(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	days, err := strconv.Atoi(r.PostFormValue("days"))
-	if err != nil {
-		days = 0
-	}
-	switch days {
-	case 0, 7, 30, 60, 90:
-	default:
-		s.renderDashboard(w, r, cu, http.StatusBadRequest, "有效期只能选择预设值", "", false)
-		return
+	daysValue := r.PostFormValue("days")
+	var days int
+	if daysValue == "custom" {
+		days, err = strconv.Atoi(strings.TrimSpace(r.PostFormValue("custom_days")))
+		if err != nil || days < 1 || days > 3650 {
+			s.renderDashboard(w, r, cu, http.StatusBadRequest, "自定义有效期需在 1 到 3650 天之间", "", false)
+			return
+		}
+	} else {
+		days, err = strconv.Atoi(daysValue)
+		if err != nil {
+			days = 0
+		}
+		switch days {
+		case 0, 7, 30, 60, 90:
+		default:
+			s.renderDashboard(w, r, cu, http.StatusBadRequest, "有效期只能选择预设值", "", false)
+			return
+		}
 	}
 	var expiresAt *time.Time
 	if days > 0 {
