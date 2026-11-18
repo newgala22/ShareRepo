@@ -214,6 +214,21 @@ func TestVisitsTrackPerShareLink(t *testing.T) {
 	}
 }
 
+func TestDescribeUserAgent(t *testing.T) {
+	cases := []struct{ ua, want string }{
+		{"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36", "Chrome · Windows"},
+		{"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15", "Safari · macOS"},
+		{"Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36", "Chrome · Android"},
+		{"curl/8.4.0", "curl"},
+		{"", "未知"},
+	}
+	for _, tc := range cases {
+		if got := describeUserAgent(tc.ua); got != tc.want {
+			t.Errorf("describeUserAgent(%q) = %q, want %q", tc.ua, got, tc.want)
+		}
+	}
+}
+
 func TestDeleteVisitRemovesRecord(t *testing.T) {
 	f := newShareFixture(t, "")
 	ctx := context.Background()

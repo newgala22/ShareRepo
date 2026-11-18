@@ -203,7 +203,7 @@
         <div class="visit-row__meta muted small">
           <span>{{.IP}}</span>
           <span>{{.Province}}</span>
-          <span class="visit-row__ua">{{.UserAgent}}</span>
+          <span class="visit-row__ua" title="{{.UserAgentFull}}">{{.UserAgent}}</span>
         </div>
       </div>
       <form class="visit-row__actions" method="post" action="/dashboard/visits/{{.ID}}/delete"

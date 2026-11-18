@@ -179,30 +179,32 @@ func (s *Server) clientIP(r *http.Request) string {
 // visitRow 是控制台访客列表中的一行，时间与时长已格式化为可读文本。
 // ShareLink 是访客实际打开的分享链接，同一仓库的多条分享据此区分。
 type visitRow struct {
-	ID        string
-	When      string
-	Duration  string
-	IP        string
-	Province  string
-	RepoName  string
-	ShareLink string
-	PageViews int64
-	UserAgent string
+	ID            string
+	When          string
+	Duration      string
+	IP            string
+	Province      string
+	RepoName      string
+	ShareLink     string
+	PageViews     int64
+	UserAgent     string
+	UserAgentFull string
 }
 
 func (s *Server) visitRows(visits []store.Visit) []visitRow {
 	rows := make([]visitRow, 0, len(visits))
 	for _, v := range visits {
 		rows = append(rows, visitRow{
-			ID:        v.ID,
-			When:      v.StartedAt.Format("2006-01-02 15:04:05"),
-			Duration:  formatVisitDuration(v.DurationMS),
-			IP:        v.IP,
-			Province:  v.Province,
-			RepoName:  v.RepoName,
-			ShareLink: s.visitShareLink(v),
-			PageViews: v.PageViews,
-			UserAgent: truncateText(v.UserAgent, 100),
+			ID:            v.ID,
+			When:          v.StartedAt.Format("2006-01-02 15:04:05"),
+			Duration:      formatVisitDuration(v.DurationMS),
+			IP:            v.IP,
+			Province:      v.Province,
+			RepoName:      v.RepoName,
+			ShareLink:     s.visitShareLink(v),
+			PageViews:     v.PageViews,
+			UserAgent:     describeUserAgent(v.UserAgent),
+			UserAgentFull: v.UserAgent,
 		})
 	}
 	return rows
@@ -228,6 +230,57 @@ func (s *Server) deleteVisit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, "/dashboard#visits", http.StatusSeeOther)
+}
+
+// describeUserAgent 把完整 UA 精简为「浏览器 · 系统」，识别不了的保留原始文本。
+func describeUserAgent(ua string) string {
+	if ua == "" {
+		return "未知"
+	}
+	browser := ""
+	switch {
+	case strings.Contains(ua, "Edg/"):
+		browser = "Edge"
+	case strings.Contains(ua, "OPR/"), strings.Contains(ua, "Opera"):
+		browser = "Opera"
+	case strings.Contains(ua, "Firefox/"):
+		browser = "Firefox"
+	case strings.Contains(ua, "Chrome/"):
+		browser = "Chrome"
+	case strings.Contains(ua, "Safari/"):
+		browser = "Safari"
+	case strings.Contains(ua, "curl/"):
+		browser = "curl"
+	case strings.Contains(ua, "Wget/"):
+		browser = "Wget"
+	case strings.Contains(ua, "PostmanRuntime/"):
+		browser = "Postman"
+	}
+	osName := ""
+	switch {
+	case strings.Contains(ua, "Windows"):
+		osName = "Windows"
+	case strings.Contains(ua, "Android"):
+		osName = "Android"
+	case strings.Contains(ua, "iPhone"), strings.Contains(ua, "iPad"), strings.Contains(ua, "CPU OS"):
+		osName = "iOS"
+	case strings.Contains(ua, "Mac OS X"), strings.Contains(ua, "Macintosh"):
+		osName = "macOS"
+	case strings.Contains(ua, "Linux"):
+		osName = "Linux"
+	}
+
+	parts := make([]string, 0, 2)
+	if browser != "" {
+		parts = append(parts, browser)
+	}
+	if osName != "" {
+		parts = append(parts, osName)
+	}
+	if len(parts) == 0 {
+		return truncateText(ua, 100)
+	}
+	return strings.Join(parts, " · ")
 }
 
 // visitShareLink 拼出访客对应的分享链接：带密码的分享会附加 #p= 片段。
