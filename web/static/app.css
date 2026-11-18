@@ -1872,7 +1872,6 @@ summary.tree-nav__row::-webkit-details-marker {
 }
 
 .dialog {
-  position: relative;
   width: min(560px, calc(100vw - 32px));
   padding: 20px;
   border: 1px solid var(--border);
@@ -1896,11 +1895,16 @@ summary.tree-nav__row::-webkit-details-marker {
   margin-top: 16px;
 }
 
-/* 弹窗右上角的关闭按钮。 */
-.dialog__close {
-  position: absolute;
-  top: 12px;
-  right: 12px;
+/* 弹窗标题与右上角关闭按钮同一行，避免覆盖 dialog 的居中定位。 */
+.dialog__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.dialog__head h2 {
+  margin: 0;
 }
 
 /* 关闭按钮不需要悬浮提示，避免获得焦点时出现黑条。 */

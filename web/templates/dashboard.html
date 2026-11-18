@@ -42,7 +42,7 @@
 <section class="panel">
   <h2>创建分享</h2>
   {{if .Repos}}
-  <form class="share-form" method="post" action="/dashboard/shares">
+  <form class="share-form" method="post" action="/dashboard/shares" data-share-create>
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <label class="field">
       <span>仓库</span>
@@ -74,13 +74,15 @@
 
 {{if .NewShare}}
 <dialog class="dialog" id="share-dialog" aria-labelledby="share-dialog-title">
-  <button class="btn btn--icon btn--quiet dialog__close" type="button" data-dialog-close
-          aria-label="关闭">
-    <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
-      <path d="M4 4l8 8M12 4l-8 8"/>
-    </svg>
-  </button>
-  <h2 id="share-dialog-title">{{if .ShareReused}}已有分享链接{{else}}成功创建新的分享{{end}}</h2>
+  <div class="dialog__head">
+    <h2 id="share-dialog-title">{{if .ShareReused}}已有分享链接{{else}}成功创建新的分享{{end}}</h2>
+    <button class="btn btn--icon btn--quiet dialog__close" type="button" data-dialog-close
+            aria-label="关闭">
+      <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+        <path d="M4 4l8 8M12 4l-8 8"/>
+      </svg>
+    </button>
+  </div>
   {{if .ShareReused}}
   <p class="muted">同一仓库中相同密码（无密码视为相同）只会保留一条链接，已沿用原链接并更新有效期，无需重复创建。</p>
   {{else}}

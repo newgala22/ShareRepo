@@ -150,7 +150,7 @@
         }
         refreshShares().catch(function () {
           // 操作已生效但刷新失败时，退回整页加载。
-          location.reload();
+          location.href = "/dashboard" + location.search;
         });
       })
       .catch(function () {
@@ -163,8 +163,10 @@
   }
 
   // 重新拉取控制台并原地替换分享面板，状态与按钮由服务端渲染，避免前端推断。
+  // 必须固定请求 /dashboard：创建分享后的地址是 POST 的 /dashboard/shares，
+  // 按当前地址刷新会 404 并触发整页重载，浏览器可能重放 POST。
   function refreshShares() {
-    return fetch(location.pathname + location.search, { credentials: "same-origin" })
+    return fetch("/dashboard" + location.search, { credentials: "same-origin" })
       .then(function (res) {
         if (!res.ok) {
           throw new Error("load shares failed");
@@ -182,22 +184,92 @@
       });
   }
 
+  // 创建分享改为页面内提交：成功后原地更新分享列表并弹出结果，避免整页重载导致滚动。
+  document.addEventListener("submit", function (ev) {
+    var form = ev.target.closest ? ev.target.closest("form[data-share-create]") : null;
+    if (!form) {
+      return;
+    }
+    ev.preventDefault();
+    createShare(form);
+  });
+
+  function createShare(form) {
+    var btn = form.querySelector('button[type="submit"]');
+    if (btn) {
+      btn.disabled = true;
+    }
+    fetch(form.getAttribute("action"), {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-Requested-With": "fetch"
+      },
+      body: new URLSearchParams(new FormData(form)).toString(),
+      credentials: "same-origin"
+    })
+      .then(function (res) {
+        if (!res.ok) {
+          throw new Error("create share failed");
+        }
+        return res.text();
+      })
+      .then(function (html) {
+        var doc = new DOMParser().parseFromString(html, "text/html");
+        var nextDialog = doc.getElementById("share-dialog");
+        if (!nextDialog) {
+          throw new Error("missing share dialog");
+        }
+        var nextShares = doc.getElementById("shares");
+        var currentShares = document.getElementById("shares");
+        if (nextShares && currentShares) {
+          currentShares.replaceWith(nextShares);
+        }
+        var oldDialog = document.getElementById("share-dialog");
+        if (oldDialog) {
+          oldDialog.remove();
+        }
+        document.querySelector("main").appendChild(nextDialog);
+        setupShareDialog(nextDialog);
+        if (typeof nextDialog.showModal === "function") {
+          nextDialog.showModal();
+        }
+      })
+      .catch(function () {
+        // 失败时退回普通提交，由服务端渲染错误提示。
+        form.submit();
+      })
+      .then(function () {
+        if (btn) {
+          btn.disabled = false;
+        }
+      });
+  }
+
   // 创建分享后的结果用弹窗展示，避免在页面上再占一块面板。
   var shareDialog = document.getElementById("share-dialog");
   if (shareDialog) {
+    // 兜底：旧版 POST 渲染留下的地址，还原成 GET 地址，避免刷新时重放表单。
+    if (location.pathname === "/dashboard/shares") {
+      history.replaceState(null, "", "/dashboard" + location.search);
+    }
+    setupShareDialog(shareDialog);
     if (typeof shareDialog.showModal === "function") {
       shareDialog.showModal();
     }
-    var closeShareDialog = shareDialog.querySelector("[data-dialog-close]");
-    if (closeShareDialog) {
-      closeShareDialog.addEventListener("click", function () {
-        shareDialog.close();
+  }
+
+  function setupShareDialog(dialog) {
+    var closeBtn = dialog.querySelector("[data-dialog-close]");
+    if (closeBtn) {
+      closeBtn.addEventListener("click", function () {
+        dialog.close();
       });
     }
     // 点击遮罩空白处同样关闭弹窗。
-    shareDialog.addEventListener("click", function (ev) {
-      if (ev.target === shareDialog) {
-        shareDialog.close();
+    dialog.addEventListener("click", function (ev) {
+      if (ev.target === dialog) {
+        dialog.close();
       }
     });
   }
