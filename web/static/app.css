@@ -1669,9 +1669,11 @@ summary.tree-nav__row::-webkit-details-marker {
   white-space: pre-wrap;
 }
 
+/* 每个文件是独立卡片，与 GitHub 一致：文件之间有间距并各自带圆角边框。 */
 .diff {
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
   font-family: var(--mono);
   font-size: 12.5px;
   line-height: 1.65;
@@ -1680,17 +1682,16 @@ summary.tree-nav__row::-webkit-details-marker {
 /* 提交页左侧文件树与 diff 两栏布局；锚点跳转时给顶部粘性导航留出位置。 */
 .diff-file {
   scroll-margin-top: 76px;
-}
-
-.diff-file + .diff-file {
-  border-top: 1px solid var(--border);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
 }
 
 .diff-file-head {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 12px;
+  padding: 10px 16px;
   background: var(--bg-soft);
   font-weight: 600;
   white-space: pre;
