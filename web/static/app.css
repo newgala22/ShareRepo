@@ -2044,15 +2044,37 @@ a.diff-file-path:hover {
 /* 元信息按固定列宽排列，让各行字段像表格一样纵向对齐。 */
 .share-row__meta {
   display: grid;
-  grid-template-columns: minmax(64px, 90px) 56px 248px 84px;
+  grid-template-columns: minmax(64px, 90px) 56px 298px 84px;
   gap: 4px 12px;
   align-items: baseline;
 }
 
-.share-row__meta > span {
+.share-row__meta > * {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* 起始与截止日期放在同一列内紧挨展示，只有截止日期可点击。 */
+.share-range {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+/* 截止日期可点击修改：保持普通文字外观，悬停时加下划线提示。 */
+.share-expiry__date {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.share-expiry__date:hover {
+  text-decoration: underline;
 }
 
 .share-row__main code {
@@ -2248,9 +2270,13 @@ a.diff-file-path:hover {
     grid-template-columns: auto 1fr;
   }
 
-  .share-row__meta > span {
+  .share-row__meta > * {
     overflow: visible;
     text-overflow: clip;
     white-space: normal;
+  }
+
+  .share-range {
+    flex-wrap: wrap;
   }
 }

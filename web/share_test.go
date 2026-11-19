@@ -426,3 +426,30 @@ func TestShareRowsIncludesPasswordFragment(t *testing.T) {
 		t.Fatalf("share link = %q, want %q", rows[0].Link, want)
 	}
 }
+
+// TestUpdateShareExpiry 确认可以从控制台把截止日期改为日历中选择的日期，且到期时刻取当天结束。
+func TestUpdateShareExpiry(t *testing.T) {
+	f := newShareFixture(t, "s3cret")
+	form := url.Values{"csrf": {f.csrf}, "expires": {"2030-01-02"}}
+	req := httptest.NewRequest(http.MethodPost, "/dashboard/shares/share-1/expiry", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("X-Requested-With", "fetch")
+	req.AddCookie(f.session)
+	rec := httptest.NewRecorder()
+	f.handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusNoContent)
+	}
+
+	shares, err := f.st.ListSharesByRepo(context.Background(), f.repo.ID)
+	if err != nil {
+		t.Fatalf("list shares: %v", err)
+	}
+	if len(shares) != 1 || shares[0].ExpiresAt == nil {
+		t.Fatalf("shares = %+v, want one with expiry", shares)
+	}
+	want := time.Date(2030, 1, 2, 23, 59, 59, 0, time.Local)
+	if !shares[0].ExpiresAt.Equal(want) {
+		t.Fatalf("expiry = %v, want %v", shares[0].ExpiresAt, want)
+	}
+}

@@ -177,6 +177,19 @@ func (s *Store) RestoreShare(ctx context.Context, ownerID int64, id string) (boo
 	return n > 0, err
 }
 
+// SetShareExpiry 更新分享的截止时间，并在 SQL 中校验该分享属于指定用户，避免越权修改。
+func (s *Store) SetShareExpiry(ctx context.Context, ownerID int64, id string, expiresAt time.Time) (bool, error) {
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE shares SET expires_at = ?
+		 WHERE id = ? AND repo_id IN (SELECT id FROM repos WHERE owner_id = ?)`,
+		expiresAt.Unix(), id, ownerID)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
 // DeleteShare 永久删除分享记录，访客记录随外键级联删除；SQL 中校验归属，避免越权删除。
 func (s *Store) DeleteShare(ctx context.Context, ownerID int64, id string) (bool, error) {
 	res, err := s.db.ExecContext(ctx,

@@ -132,7 +132,13 @@
         <div class="share-row__meta muted small">
           <span>{{.RepoName}}</span>
           <span>{{.Status}}</span>
-          <span>{{.Period}}</span>
+          <span class="share-range">
+            <span>{{.Start}} 至</span>
+            <span class="share-expiry"><button class="share-expiry__date" type="button" data-expiry-edit
+                    data-action="/dashboard/shares/{{.ID}}/expiry"
+                    data-expires="{{.ExpiresValue}}"
+                    title="点击修改截止日期">{{.Expires}}</button>{{if .HasExpiry}}<span>（{{.Days}}天可见）</span>{{end}}</span>
+          </span>
           <span>{{.Views}} 次访问</span>
         </div>
       </div>
@@ -181,6 +187,24 @@
   <p class="muted">还没有分享链接。</p>
   {{end}}
 </section>
+
+{{if .Shares}}
+<dialog class="dialog" id="expiry-dialog" aria-labelledby="expiry-dialog-title">
+  <form method="post" data-expiry-form>
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <h2 id="expiry-dialog-title">修改截止日期</h2>
+    <label class="field">
+      <span>截止日期</span>
+      <input class="input" type="date" name="expires" required min="{{.Today}}">
+    </label>
+    <p class="muted small">到期时间取所选日期当天 23:59:59。</p>
+    <div class="dialog__actions">
+      <button class="btn btn--ghost btn--sm" type="button" data-expiry-cancel>取消</button>
+      <button class="btn btn--sm" type="submit">保存</button>
+    </div>
+  </form>
+</dialog>
+{{end}}
 
 <dialog class="dialog" id="confirm-dialog" aria-labelledby="confirm-dialog-title">
   <h2 id="confirm-dialog-title">删除分享链接</h2>

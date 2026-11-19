@@ -33,14 +33,18 @@ type shareGateData struct {
 }
 
 type shareRow struct {
-	ID         string
-	RepoName   string
-	Link       string
-	Status     string
-	Period     string
-	Views      int64
-	CanRevoke  bool
-	CanRestore bool
+	ID           string
+	RepoName     string
+	Link         string
+	Status       string
+	Start        string
+	Expires      string
+	ExpiresValue string
+	Days         int
+	HasExpiry    bool
+	Views        int64
+	CanRevoke    bool
+	CanRestore   bool
 }
 
 // repoBase 返回仓库页面的路径，形如 /owner/repo，与 GitHub 的仓库地址一致。
@@ -229,6 +233,35 @@ func (s *Server) restoreShare(w http.ResponseWriter, r *http.Request) {
 	}
 	if _, err := s.st.RestoreShare(r.Context(), cu.User.ID, r.PathValue("id")); err != nil {
 		slog.Error("restore share", "err", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	if r.Header.Get("X-Requested-With") == "fetch" {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	http.Redirect(w, r, "/dashboard", http.StatusSeeOther)
+}
+
+// updateShareExpiry 按用户在日历中选择的日期更新截止时间，到期时刻取当天 23:59:59，
+// 避免选中的日期刚过零点就失效。
+func (s *Server) updateShareExpiry(w http.ResponseWriter, r *http.Request) {
+	cu := s.requireUser(w, r)
+	if cu == nil {
+		return
+	}
+	if !s.checkCSRF(r) {
+		http.Error(w, "invalid csrf token", http.StatusForbidden)
+		return
+	}
+	day, err := time.ParseInLocation("2006-01-02", strings.TrimSpace(r.PostFormValue("expires")), time.Local)
+	if err != nil {
+		http.Error(w, "invalid expiry date", http.StatusBadRequest)
+		return
+	}
+	expiresAt := time.Date(day.Year(), day.Month(), day.Day(), 23, 59, 59, 0, time.Local)
+	if _, err := s.st.SetShareExpiry(r.Context(), cu.User.ID, r.PathValue("id"), expiresAt); err != nil {
+		slog.Error("update share expiry", "err", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
@@ -436,24 +469,31 @@ func (s *Server) shareRows(shares []store.Share) []shareRow {
 		} else if sh.ExpiresAt != nil && now.After(*sh.ExpiresAt) {
 			status = "已过期"
 		}
-		// 展示为「创建日期至截止日期（N天可见）」，按自然日计算天数。
-		created := sh.CreatedAt.Format("2006-01-02")
-		period := created + "至永久"
+		// 起始与截止日期分成两列展示，只有截止日期可点击修改，天数按自然日计算。
+		start := sh.CreatedAt.Format("2006-01-02")
+		expires := "永久"
+		expiresValue := ""
+		days := 0
 		if sh.ExpiresAt != nil {
-			start := time.Date(sh.CreatedAt.Year(), sh.CreatedAt.Month(), sh.CreatedAt.Day(), 0, 0, 0, 0, time.UTC)
+			begin := time.Date(sh.CreatedAt.Year(), sh.CreatedAt.Month(), sh.CreatedAt.Day(), 0, 0, 0, 0, time.UTC)
 			end := time.Date(sh.ExpiresAt.Year(), sh.ExpiresAt.Month(), sh.ExpiresAt.Day(), 0, 0, 0, 0, time.UTC)
-			days := int(end.Sub(start).Hours() / 24)
-			period = fmt.Sprintf("%s 至 %s（%d天可见）", created, sh.ExpiresAt.Format("2006-01-02"), days)
+			days = int(end.Sub(begin).Hours() / 24)
+			expiresValue = sh.ExpiresAt.Format("2006-01-02")
+			expires = expiresValue
 		}
 		row := shareRow{
-			ID:         sh.ID,
-			RepoName:   sh.RepoName,
-			Link:       s.shareLink(sh.OwnerName, sh.RepoName),
-			Status:     status,
-			Period:     period,
-			Views:      sh.VisitCount,
-			CanRevoke:  status == "有效",
-			CanRestore: status == "已撤销",
+			ID:           sh.ID,
+			RepoName:     sh.RepoName,
+			Link:         s.shareLink(sh.OwnerName, sh.RepoName),
+			Status:       status,
+			Start:        start,
+			Expires:      expires,
+			ExpiresValue: expiresValue,
+			Days:         days,
+			HasExpiry:    sh.ExpiresAt != nil,
+			Views:        sh.VisitCount,
+			CanRevoke:    status == "有效",
+			CanRestore:   status == "已撤销",
 		}
 		if sh.Password.Valid {
 			row.Link += "#p=" + url.PathEscape(sh.Password.String)

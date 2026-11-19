@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"sharerepo/internal/auth"
@@ -32,10 +33,12 @@ type pageData struct {
 
 type dashboardData struct {
 	pageData
-	Repos           []store.Repo
-	Shares          []shareRow
-	NewShare        string
-	ShareReused     bool
+	Repos       []store.Repo
+	Shares      []shareRow
+	NewShare    string
+	ShareReused bool
+	// Today 用于截止日期选择器的 min 值，避免选到过去的日期。
+	Today           string
 	Visits          []visitRow
 	VisitsAsc       bool
 	VisitToggleURL  string
@@ -431,6 +434,7 @@ func (s *Server) renderDashboard(w http.ResponseWriter, r *http.Request, cu *cur
 		Shares:      s.shareRows(shares),
 		NewShare:    newShare,
 		ShareReused: shareReused,
+		Today:       time.Now().Format("2006-01-02"),
 		Visits:      s.visitRows(visits),
 		VisitsAsc:   ascending,
 	}

@@ -111,6 +111,43 @@
     });
   }
 
+  // 点击分享的截止日期打开日历弹窗，选择日期后提交表单并原地刷新分享列表。
+  var expiryDialog = document.getElementById("expiry-dialog");
+  if (expiryDialog) {
+    var expiryForm = expiryDialog.querySelector("[data-expiry-form]");
+    var expiryInput = expiryForm ? expiryForm.querySelector('input[name="expires"]') : null;
+    var expiryCancel = expiryDialog.querySelector("[data-expiry-cancel]");
+    if (expiryCancel) {
+      expiryCancel.addEventListener("click", function () {
+        expiryDialog.close();
+      });
+    }
+    // 点击遮罩空白处关闭弹窗。
+    expiryDialog.addEventListener("click", function (ev) {
+      if (ev.target === expiryDialog) {
+        expiryDialog.close();
+      }
+    });
+    document.addEventListener("click", function (ev) {
+      var btn = ev.target.closest && ev.target.closest("[data-expiry-edit]");
+      if (!btn || !expiryForm || !expiryInput) {
+        return;
+      }
+      ev.preventDefault();
+      expiryForm.setAttribute("action", btn.getAttribute("data-action"));
+      expiryInput.value = btn.getAttribute("data-expires") || "";
+      expiryDialog.showModal();
+      // 打开弹窗后直接展开系统日历，少点一次。
+      if (typeof expiryInput.showPicker === "function") {
+        try {
+          expiryInput.showPicker();
+        } catch (e) {
+          /* 部分浏览器要求更严格的用户手势，忽略即可 */
+        }
+      }
+    });
+  }
+
   // 所有需要在页面内提交的表单统一在此分发，按表单上的标记选择处理方式。
   document.addEventListener("submit", function (ev) {
     var form = ev.target.closest ? ev.target.closest("form") : null;
@@ -129,6 +166,13 @@
     if (form.classList.contains("repo-menu__rename-form")) {
       ev.preventDefault();
       renameRepo(form);
+      return;
+    }
+
+    // 修改截止日期：成功后关闭日历弹窗并原地刷新分享列表。
+    if (form.hasAttribute("data-expiry-form")) {
+      ev.preventDefault();
+      updateShareExpiry(form);
       return;
     }
 
@@ -219,6 +263,22 @@
       }
       refreshShares().catch(function () {
         // 操作已生效但刷新失败时，退回整页加载。
+        location.href = "/dashboard" + location.search;
+      });
+    });
+  }
+
+  // 截止日期保存后关闭弹窗；分享面板由服务端重新渲染，天数和状态随之更新。
+  function updateShareExpiry(form) {
+    postForm(form).then(function (res) {
+      if (!res) {
+        return;
+      }
+      var dialog = document.getElementById("expiry-dialog");
+      if (dialog) {
+        dialog.close();
+      }
+      refreshShares().catch(function () {
         location.href = "/dashboard" + location.search;
       });
     });
