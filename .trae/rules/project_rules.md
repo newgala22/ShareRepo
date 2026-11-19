@@ -3,12 +3,13 @@
 ## 项目概览
 - Go 1.26，module 名为 `sharerepo`；单二进制 Web 服务，用于共享 Git 仓库。
 - 入口 `cmd/sharerepo/main.go`；核心逻辑在 `internal/{auth,config,db,gitread,gitstore,store}` 与 `web/`。
-- SQLite 使用 modernc.org/sqlite（纯 Go，无需 CGO）；模板与静态资源通过 `web/render.go` 的 `go:embed` 打包，改 HTML/CSS 后必须重新编译才生效。
+- SQLite 使用 modernc.org/sqlite（纯 Go，无需 CGO）；生产模式下模板与静态资源通过 `web/render.go` 的 `go:embed` 打包，改 HTML/CSS 后需重新编译；设置 `SHAREREPO_DEV=1` 后改为从 `web/` 目录实时读取，改完刷新浏览器即生效，无需重新编译或重启。
 - 运行期依赖系统 `git` CLI，调用集中在 `internal/gitread` / `internal/gitstore`。
 
 ## 常用命令
 - 构建：`go build ./...`
 - 本地运行：`go run ./cmd/sharerepo`
+- 前端开发（改 HTML/CSS 免编译）：`SHAREREPO_DEV=1 go run ./cmd/sharerepo`
 - 测试：`go test ./...`
 - 静态检查：`go vet ./...`
 - 格式化：`gofmt -w <改动的文件>`

@@ -16,6 +16,8 @@ type Config struct {
 	GitHubClientSecret string
 	SessionSecure      bool
 	TrustProxy         bool
+	// Dev 为前端开发模式：模板与静态资源从 web/ 目录实时读取，改 HTML/CSS 无需重新编译。
+	Dev bool
 	// EnvFile 是本次启动实际加载的 .env 路径，未加载时为空。
 	EnvFile string
 }
@@ -36,6 +38,7 @@ func Load() Config {
 		GitHubClientSecret: os.Getenv("SHAREREPO_GITHUB_CLIENT_SECRET"),
 		SessionSecure:      strings.HasPrefix(base, "https://"),
 		TrustProxy:         getenvBool("SHAREREPO_TRUST_PROXY", true),
+		Dev:                getenvBool("SHAREREPO_DEV", false),
 		EnvFile:            envFile,
 	}
 }

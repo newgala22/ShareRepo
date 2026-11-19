@@ -4,12 +4,17 @@ package web
 import (
 	"database/sql"
 	"io/fs"
+	"log/slog"
 	"net/http"
+	"os"
 
 	"sharerepo/internal/config"
 	"sharerepo/internal/gitstore"
 	"sharerepo/internal/store"
 )
+
+// webDir 是开发模式下读取模板与静态资源的目录，相对于进程工作目录（项目根目录）。
+const webDir = "web"
 
 type Server struct {
 	cfg    config.Config
@@ -18,16 +23,28 @@ type Server struct {
 	git    *gitstore.Store
 	rn     *renderer
 	static http.Handler
-	// assetVersion 是内嵌静态资源的内容哈希，作为 URL 版本参数避免浏览器沿用旧缓存。
+	// assetVersion 是静态资源的内容哈希，作为 URL 版本参数避免浏览器沿用旧缓存。
 	assetVersion string
 }
 
 func New(cfg config.Config, database *sql.DB, git *gitstore.Store) (http.Handler, error) {
-	rn, err := newRenderer()
-	if err != nil {
-		return nil, err
+	var (
+		root       fs.FS // 包含 templates/ 与 static/ 的资源根
+		staticRoot fs.FS // 仅含静态文件的根
+		err        error
+	)
+	if cfg.Dev {
+		// 开发模式：直接读 web/ 目录，改模板与静态资源后刷新浏览器即可，无需重新编译。
+		root = os.DirFS(webDir)
+		staticRoot = os.DirFS(webDir + "/static")
+		slog.Warn("frontend dev mode enabled, serving templates and assets from disk", "dir", webDir)
+	} else {
+		root = templateFS
+		if staticRoot, err = fs.Sub(staticFS, "static"); err != nil {
+			return nil, err
+		}
 	}
-	sub, err := fs.Sub(staticFS, "static")
+	rn, err := newRenderer(root, cfg.Dev)
 	if err != nil {
 		return nil, err
 	}
@@ -37,8 +54,8 @@ func New(cfg config.Config, database *sql.DB, git *gitstore.Store) (http.Handler
 		st:           store.New(database),
 		git:          git,
 		rn:           rn,
-		static:       http.FileServerFS(sub),
-		assetVersion: staticVersion(),
+		static:       http.FileServerFS(staticRoot),
+		assetVersion: staticVersion(root),
 	}
 	mux := http.NewServeMux()
 	s.routes(mux)
@@ -89,10 +106,14 @@ func (s *Server) routes(mux *http.ServeMux) {
 	// Exact asset routes: a "/static/" subtree pattern would conflict with the
 	// two-segment repo route above, so assets are registered individually.
 	static := http.StripPrefix("/static/", s.static)
+	cacheControl := "public, max-age=600"
+	if s.cfg.Dev {
+		cacheControl = "no-store"
+	}
 	for _, name := range []string{"app.css", "app.js", "favicon.svg"} {
 		name := name
 		mux.Handle("GET /static/"+name, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Cache-Control", "public, max-age=600")
+			w.Header().Set("Cache-Control", cacheControl)
 			static.ServeHTTP(w, r)
 		}))
 	}
