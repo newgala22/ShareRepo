@@ -15,6 +15,16 @@
 
   var toggle = document.getElementById("theme-toggle");
   if (toggle) {
+    var syncToggle = function () {
+      var attr = root.getAttribute("data-theme");
+      var dark =
+        attr === "dark" ||
+        (attr !== "light" &&
+          window.matchMedia &&
+          window.matchMedia("(prefers-color-scheme: dark)").matches);
+      toggle.setAttribute("aria-checked", dark ? "true" : "false");
+    };
+    syncToggle();
     toggle.addEventListener("click", function () {
       var next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
       root.setAttribute("data-theme", next);
@@ -23,6 +33,7 @@
       } catch (e) {
         /* ignore */
       }
+      syncToggle();
     });
   }
 

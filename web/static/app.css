@@ -298,6 +298,75 @@ pre {
   display: block;
 }
 
+/* 主题切换：胶囊轨道 + 可滑动圆钮，浅色主题圆钮居左显示太阳。 */
+.theme-toggle {
+  position: relative;
+  flex: none;
+  width: 52px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-soft);
+  cursor: pointer;
+  transition: background-color 0.2s ease;
+}
+
+.theme-toggle:hover {
+  background: var(--bg-inset);
+}
+
+.theme-toggle__knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--bg);
+  color: var(--muted);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+  transition: transform 0.2s ease;
+}
+
+.theme-toggle__icon {
+  display: block;
+}
+
+.theme-toggle .theme-toggle__moon {
+  display: none;
+}
+
+[data-theme="dark"] .theme-toggle__knob {
+  transform: translateX(24px);
+}
+
+[data-theme="dark"] .theme-toggle__sun {
+  display: none;
+}
+
+[data-theme="dark"] .theme-toggle__moon {
+  display: block;
+}
+
+/* 跟随系统深色时，未手动指定浅色也把圆钮滑到右侧并显示月亮。 */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .theme-toggle__knob {
+    transform: translateX(24px);
+  }
+
+  :root:not([data-theme="light"]) .theme-toggle__sun {
+    display: none;
+  }
+
+  :root:not([data-theme="light"]) .theme-toggle__moon {
+    display: block;
+  }
+}
+
 /* 图标按钮的低对比配色，与列表中的复制图标保持一致。 */
 .btn--muted {
   position: relative;
