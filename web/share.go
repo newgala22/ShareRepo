@@ -37,7 +37,7 @@ type shareRow struct {
 	RepoName   string
 	Link       string
 	Status     string
-	Expires    string
+	Period     string
 	Views      int64
 	CanRevoke  bool
 	CanRestore bool
@@ -436,16 +436,21 @@ func (s *Server) shareRows(shares []store.Share) []shareRow {
 		} else if sh.ExpiresAt != nil && now.After(*sh.ExpiresAt) {
 			status = "已过期"
 		}
-		expires := "永久"
+		// 展示为「创建日期至截止日期（N天可见）」，按自然日计算天数。
+		created := sh.CreatedAt.Format("2006-01-02")
+		period := created + "至永久"
 		if sh.ExpiresAt != nil {
-			expires = sh.ExpiresAt.Format("2006-01-02")
+			start := time.Date(sh.CreatedAt.Year(), sh.CreatedAt.Month(), sh.CreatedAt.Day(), 0, 0, 0, 0, time.UTC)
+			end := time.Date(sh.ExpiresAt.Year(), sh.ExpiresAt.Month(), sh.ExpiresAt.Day(), 0, 0, 0, 0, time.UTC)
+			days := int(end.Sub(start).Hours() / 24)
+			period = fmt.Sprintf("%s 至 %s（%d天可见）", created, sh.ExpiresAt.Format("2006-01-02"), days)
 		}
 		row := shareRow{
 			ID:         sh.ID,
 			RepoName:   sh.RepoName,
 			Link:       s.shareLink(sh.OwnerName, sh.RepoName),
 			Status:     status,
-			Expires:    expires,
+			Period:     period,
 			Views:      sh.VisitCount,
 			CanRevoke:  status == "有效",
 			CanRestore: status == "已撤销",

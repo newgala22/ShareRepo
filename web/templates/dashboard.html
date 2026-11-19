@@ -129,8 +129,11 @@
     <div class="share-row">
       <div class="share-row__main">
         <code>{{.Link}}</code>
-        <div class="muted small">
-          {{.RepoName}} · {{.Status}} · 到期 {{.Expires}} · {{.Views}} 次访问
+        <div class="share-row__meta muted small">
+          <span>{{.RepoName}}</span>
+          <span>{{.Status}}</span>
+          <span>{{.Period}}</span>
+          <span>{{.Views}} 次访问</span>
         </div>
       </div>
       <div class="share-row__actions">
