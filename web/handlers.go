@@ -65,6 +65,12 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write([]byte("ok"))
 }
 
+// robots 明确禁止所有爬虫抓取，作为 noindex 响应头之外的兜底。
+func (s *Server) robots(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	_, _ = w.Write([]byte("User-agent: *\nDisallow: /\n"))
+}
+
 func (s *Server) registerPage(w http.ResponseWriter, r *http.Request) {
 	if currentUserFrom(r.Context()) != nil {
 		http.Redirect(w, r, "/dashboard", http.StatusSeeOther)

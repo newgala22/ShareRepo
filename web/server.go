@@ -65,6 +65,7 @@ func New(cfg config.Config, database *sql.DB, git *gitstore.Store) (http.Handler
 func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /", s.index)
 	mux.HandleFunc("GET /healthz", s.health)
+	mux.HandleFunc("GET /robots.txt", s.robots)
 
 	mux.HandleFunc("GET /register", s.registerPage)
 	mux.HandleFunc("POST /register", s.registerPost)
