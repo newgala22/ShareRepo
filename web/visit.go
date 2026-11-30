@@ -283,11 +283,11 @@ func describeUserAgent(ua string) string {
 	return strings.Join(parts, " · ")
 }
 
-// visitShareLink 拼出访客对应的分享链接：带密码的分享会附加 #p= 片段。
+// visitShareLink 拼出访客对应的分享链接：带密码的分享会附加 #密码 片段。
 func (s *Server) visitShareLink(v store.Visit) string {
 	link := s.shareLink(v.OwnerName, v.RepoName)
 	if v.Password.Valid {
-		link += "#p=" + url.PathEscape(v.Password.String)
+		link += "#" + url.PathEscape(v.Password.String)
 	}
 	return link
 }

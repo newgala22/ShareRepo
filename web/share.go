@@ -162,7 +162,7 @@ func (s *Server) createShare(w http.ResponseWriter, r *http.Request) {
 
 	full := s.shareLink(repo.OwnerUsername, repo.Name)
 	if password != "" {
-		full += "#p=" + url.PathEscape(password)
+		full += "#" + url.PathEscape(password)
 	}
 	s.renderDashboard(w, r, cu, http.StatusOK, "", full, reused)
 }
@@ -496,7 +496,7 @@ func (s *Server) shareRows(shares []store.Share) []shareRow {
 			CanRestore:   status == "已撤销",
 		}
 		if sh.Password.Valid {
-			row.Link += "#p=" + url.PathEscape(sh.Password.String)
+			row.Link += "#" + url.PathEscape(sh.Password.String)
 		}
 		rows = append(rows, row)
 	}

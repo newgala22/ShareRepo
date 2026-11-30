@@ -227,8 +227,8 @@ func TestCreateShareAddsAnotherLink(t *testing.T) {
 		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
 	}
 	body := rec.Body.String()
-	if !strings.Contains(body, "http://example.test/gala/demo#p=secret1") ||
-		!strings.Contains(body, "http://example.test/gala/demo#p=newpass") {
+	if !strings.Contains(body, "http://example.test/gala/demo#secret1") ||
+		!strings.Contains(body, "http://example.test/gala/demo#newpass") {
 		t.Fatalf("dashboard should list both share links: %s", body)
 	}
 
@@ -422,7 +422,7 @@ func TestShareRowsIncludesPasswordFragment(t *testing.T) {
 	if len(rows) != 1 {
 		t.Fatalf("share rows = %d, want 1", len(rows))
 	}
-	if want := "http://example.test/gala/demo#p=s3cret"; rows[0].Link != want {
+	if want := "http://example.test/gala/demo#s3cret"; rows[0].Link != want {
 		t.Fatalf("share link = %q, want %q", rows[0].Link, want)
 	}
 }

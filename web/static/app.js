@@ -38,7 +38,7 @@
   }
 
   var gate = document.getElementById("share-gate");
-  if (gate && location.hash.indexOf("#p=") === 0) {
+  if (gate && location.hash.length > 1) {
     autoUnlock(gate);
   }
 
@@ -481,7 +481,7 @@
   }
 
   function autoUnlock(el) {
-    var raw = location.hash.slice(3);
+    var raw = location.hash.slice(1);
     var password = raw;
     try {
       password = decodeURIComponent(raw);

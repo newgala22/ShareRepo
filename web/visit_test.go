@@ -209,7 +209,7 @@ func TestVisitsTrackPerShareLink(t *testing.T) {
 	}
 	panel := body[idx:]
 	if !strings.Contains(panel, "http://example.test/gala/demo") ||
-		!strings.Contains(panel, "http://example.test/gala/demo#p=pass2") {
+		!strings.Contains(panel, "http://example.test/gala/demo#pass2") {
 		t.Fatalf("visits panel lacks per-share links: %s", panel)
 	}
 }
