@@ -112,7 +112,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	if s.cfg.Dev {
 		cacheControl = "no-store"
 	}
-	for _, name := range []string{"app.css", "app.js", "favicon.svg"} {
+	for _, name := range []string{"app.css", "app.js", "favicon.png", "logo.png"} {
 		name := name
 		mux.Handle("GET /static/"+name, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", cacheControl)

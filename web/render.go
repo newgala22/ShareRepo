@@ -22,7 +22,7 @@ var staticFS embed.FS
 // fsys 是包含 static/ 子目录的文件系统根，生产为内嵌资源，开发为 web/ 目录。
 func staticVersion(fsys fs.FS) string {
 	h := sha256.New()
-	for _, name := range []string{"app.css", "app.js", "favicon.svg"} {
+	for _, name := range []string{"app.css", "app.js", "favicon.png", "logo.png"} {
 		data, err := fs.ReadFile(fsys, "static/"+name)
 		if err != nil {
 			slog.Warn("read static asset", "asset", name, "err", err)
