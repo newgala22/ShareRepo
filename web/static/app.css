@@ -212,13 +212,6 @@ pre {
   letter-spacing: -0.4px;
 }
 
-.lead {
-  max-width: 640px;
-  margin: 0 0 20px;
-  color: var(--muted);
-  font-size: 15px;
-}
-
 .hero__actions {
   display: flex;
   gap: 10px;
