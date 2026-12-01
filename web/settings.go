@@ -102,12 +102,12 @@ func (s *Server) renderSettings(w http.ResponseWriter, r *http.Request, cu *curr
 	s.rn.render(w, status, "settings", d)
 }
 
-// newPushToken 生成 ohp_ 前缀的随机推送令牌，并返回明文与哈希。
+// newPushToken 生成 srp_ 前缀的随机推送令牌，并返回明文与哈希。
 func newPushToken() (raw, hash string, err error) {
 	buf := make([]byte, 32)
 	if _, err := rand.Read(buf); err != nil {
 		return "", "", err
 	}
-	raw = "ohp_" + base64.RawURLEncoding.EncodeToString(buf)
+	raw = "srp_" + base64.RawURLEncoding.EncodeToString(buf)
 	return raw, auth.HashToken(raw), nil
 }

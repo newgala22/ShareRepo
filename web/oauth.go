@@ -20,7 +20,7 @@ import (
 	"sharerepo/internal/store"
 )
 
-const oauthStateCookie = "oh_oauth_state"
+const oauthStateCookie = "sr_oauth_state"
 
 // Overridable for tests; production values point at GitHub.
 var (

@@ -22,7 +22,7 @@ import (
 )
 
 const (
-	visitCookieName = "oh_visit"
+	visitCookieName = "sr_visit"
 	// visitIdleTTL 是一次访客会话的闲置有效期，页面每次打开或上报都会续期。
 	visitIdleTTL = 30 * time.Minute
 	// visitCountGap 是判定新一次浏览的最小间隔：同一 IP 在该间隔内的重复访问只计一次，

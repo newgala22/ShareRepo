@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	CookieName = "oh_session"
+	CookieName = "sr_session"
 	SessionTTL = 30 * 24 * time.Hour
 )
 

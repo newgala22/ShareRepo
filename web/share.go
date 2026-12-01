@@ -20,7 +20,7 @@ import (
 	"sharerepo/internal/store"
 )
 
-const shareCookieName = "oh_share"
+const shareCookieName = "sr_share"
 
 // errShareInactive 表示分享已撤销或已过期，用来和「仓库从未分享」区分开。
 var errShareInactive = errors.New("share inactive")
