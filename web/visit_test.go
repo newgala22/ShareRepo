@@ -214,6 +214,41 @@ func TestVisitsTrackPerShareLink(t *testing.T) {
 	}
 }
 
+func TestUnlockRebindsVisitToPasswordShare(t *testing.T) {
+	f := newShareFixture(t, "")
+	ctx := context.Background()
+
+	passwordShare, err := f.st.CreateShare(ctx, "password-share", f.repo.ID, "teng", nil)
+	if err != nil {
+		t.Fatalf("create password share: %v", err)
+	}
+
+	// 仓库同时存在无密码分享，带 #密码 的链接会先直接落到代码页并记到无密码分享上。
+	rec := doRequest(t, f.handler, http.MethodGet, "/gala/demo/tree/main", nil)
+	visitCookie := visitCookieFrom(rec)
+	if visitCookie == nil {
+		t.Fatal("visit cookie missing")
+	}
+
+	// 前端随后用链接里的密码补发解锁请求，同时带上已创建的访客 Cookie。
+	rec = doRequest(t, f.handler, http.MethodPost, "/gala/demo/unlock",
+		url.Values{"password": {"teng"}}, visitCookie)
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("unlock status = %d, want 303", rec.Code)
+	}
+
+	visits, err := f.st.ListVisitsByOwner(ctx, f.user.ID, 10, false)
+	if err != nil {
+		t.Fatalf("list visits: %v", err)
+	}
+	if len(visits) != 1 {
+		t.Fatalf("visit count = %d, want 1", len(visits))
+	}
+	if visits[0].ShareID != passwordShare.ID {
+		t.Fatalf("visit share = %q, want %q", visits[0].ShareID, passwordShare.ID)
+	}
+}
+
 func TestDescribeUserAgent(t *testing.T) {
 	cases := []struct{ ua, want string }{
 		{"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36", "Chrome · Windows"},

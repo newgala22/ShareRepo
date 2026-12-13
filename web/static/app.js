@@ -42,6 +42,13 @@
     autoUnlock(gate);
   }
 
+  // 仓库同时存在无密码分享时，带 #密码 的链接会直接进入代码页而不显示密码页；
+  // 这里补一次解锁请求，让访客记录归属到密码对应的分享。
+  var trackedVisit = document.body.getAttribute("data-visit");
+  if (trackedVisit && location.hash.length > 1) {
+    unlockTrackedShare(trackedVisit.replace(/\/visit\/ping$/, "/unlock"));
+  }
+
   // 复制、分支选择与访客面板的点击统一委托到 document，面板被原地替换后依然生效。
   document.addEventListener("click", function (ev) {
     var target = ev.target;
@@ -515,6 +522,39 @@
           err.hidden = false;
           err.textContent = "密码不正确，或链接已失效";
         }
+      });
+  }
+
+  // 已进入代码页后再用链接里的密码解锁：成功后刷新页面，让访客记录改用对应分享。
+  function unlockTrackedShare(url) {
+    var raw = location.hash.slice(1);
+    var password = raw;
+    try {
+      password = decodeURIComponent(raw);
+    } catch (e) {
+      /* keep the raw value */
+    }
+
+    var body = new URLSearchParams();
+    body.set("password", password);
+
+    fetch(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-Requested-With": "fetch"
+      },
+      body: body.toString(),
+      credentials: "same-origin"
+    })
+      .then(function (res) {
+        history.replaceState(null, "", location.pathname + location.search);
+        if (res.ok) {
+          location.reload();
+        }
+      })
+      .catch(function () {
+        history.replaceState(null, "", location.pathname + location.search);
       });
   }
 

@@ -69,6 +69,24 @@ func (s *Server) beginVisit(w http.ResponseWriter, r *http.Request, repo *store.
 	return true
 }
 
+// rebindVisitShare 把当前浏览器已创建的访客记录改挂到刚解锁的分享。
+// 带 #密码 的链接可能先落在同仓库的无密码分享上，解锁后需要修正归属，
+// 否则控制台会把它显示成另一条无密码链接。
+func (s *Server) rebindVisitShare(w http.ResponseWriter, r *http.Request, repo *store.Repo, share *store.Share) {
+	visitID, oldShareID, ok := s.visitCookieValue(r)
+	if !ok || oldShareID == share.ID {
+		return
+	}
+	moved, err := s.st.MoveVisitShare(r.Context(), visitID, oldShareID, share.ID, repo.OwnerID)
+	if err != nil {
+		slog.Warn("move visit share", "err", err)
+		return
+	}
+	if moved {
+		s.setVisitCookie(w, repo, visitID, share.ID, time.Now())
+	}
+}
+
 // setVisitCookie 写入访客会话 Cookie，Path 限定在仓库路径下，随页面浏览续期。
 func (s *Server) setVisitCookie(w http.ResponseWriter, repo *store.Repo, visitID, shareID string, now time.Time) {
 	expires := now.Add(visitIdleTTL)

@@ -90,6 +90,8 @@ func (s *Server) repoUnlock(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.setShareCookie(w, repo, share)
+	// 如果访问者此前已被计入同仓库的无密码分享，解锁后把这条访客记录改挂到当前分享。
+	s.rebindVisitShare(w, r, repo, share)
 	treeURL := base + "/tree/" + url.PathEscape(share.DefaultBranch)
 	if wantsJSON {
 		writeUnlockJSON(w, http.StatusOK, "")

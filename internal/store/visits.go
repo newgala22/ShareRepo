@@ -70,6 +70,21 @@ func (s *Store) AddVisitDuration(ctx context.Context, id string, deltaMS int64, 
 	return err
 }
 
+// MoveVisitShare 把一条访客记录从旧分享改挂到同一仓库的新分享，
+// 并在 SQL 中校验仓库归属，避免跨仓库篡改。
+func (s *Store) MoveVisitShare(ctx context.Context, visitID, fromShareID, toShareID string, ownerID int64) (bool, error) {
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE visits SET share_id = ?
+		 WHERE id = ? AND share_id = ?
+		   AND repo_id IN (SELECT id FROM repos WHERE owner_id = ?)`,
+		toShareID, visitID, fromShareID, ownerID)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
 // DeleteVisit 永久删除一条访客记录，并在 SQL 中校验该记录属于指定用户。
 func (s *Store) DeleteVisit(ctx context.Context, ownerID int64, id string) (bool, error) {
 	res, err := s.db.ExecContext(ctx,
