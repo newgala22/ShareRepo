@@ -2081,6 +2081,52 @@ a.diff-file-path:hover {
   flex-direction: column;
 }
 
+/* 仓库、分享链接与访客记录过多时在列表内部滚动，避免把整页撑得过长。 */
+.repo-list,
+.share-list,
+.visit-list {
+  max-height: 420px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-right: 8px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+.repo-list::-webkit-scrollbar,
+.share-list::-webkit-scrollbar,
+.visit-list::-webkit-scrollbar {
+  width: 8px;
+}
+
+.repo-list::-webkit-scrollbar-track,
+.share-list::-webkit-scrollbar-track,
+.visit-list::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.repo-list::-webkit-scrollbar-thumb,
+.share-list::-webkit-scrollbar-thumb,
+.visit-list::-webkit-scrollbar-thumb {
+  border-radius: 4px;
+  background: var(--border);
+}
+
+.repo-list::-webkit-scrollbar-thumb:hover,
+.share-list::-webkit-scrollbar-thumb:hover,
+.visit-list::-webkit-scrollbar-thumb:hover {
+  background: var(--muted);
+}
+
+/* 操作列的悬浮提示向右对齐，避免伸出列表右边界撑出横向滚动条。 */
+.repo-list .btn--quiet::after,
+.share-row__actions .btn--quiet::after,
+.visit-row__actions .btn--quiet::after {
+  left: auto;
+  right: 0;
+  transform: none;
+}
+
 .share-row {
   display: flex;
   align-items: center;
