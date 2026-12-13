@@ -16,7 +16,8 @@ RUN go mod download
 COPY . .
 
 # modernc.org/sqlite 是纯 Go 实现，运行期需要 git CLI，编译期不需要 CGO。
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/sharerepo ./cmd/sharerepo
+# -p 1 限制并行编译包数，避免小内存机器（2GB）构建时内存打满导致系统卡死。
+RUN CGO_ENABLED=0 GOOS=linux go build -p 1 -trimpath -ldflags="-s -w" -o /out/sharerepo ./cmd/sharerepo
 
 # ---- runtime stage ----
 FROM alpine:3.22

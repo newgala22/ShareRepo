@@ -48,6 +48,11 @@ func New(cfg config.Config, database *sql.DB, git *gitstore.Store) (http.Handler
 	if err != nil {
 		return nil, err
 	}
+	// 生产模式下 root 只内嵌了模板，计算静态资源哈希需要用含 static/ 的 staticFS。
+	versionRoot := root
+	if !cfg.Dev {
+		versionRoot = staticFS
+	}
 	s := &Server{
 		cfg:          cfg,
 		db:           database,
@@ -55,7 +60,7 @@ func New(cfg config.Config, database *sql.DB, git *gitstore.Store) (http.Handler
 		git:          git,
 		rn:           rn,
 		static:       http.FileServerFS(staticRoot),
-		assetVersion: staticVersion(root),
+		assetVersion: staticVersion(versionRoot),
 	}
 	mux := http.NewServeMux()
 	s.routes(mux)
