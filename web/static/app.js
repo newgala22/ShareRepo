@@ -329,6 +329,7 @@
           throw new Error("missing " + id + " panel");
         }
         current.replaceWith(next);
+        syncScrollableLists();
         return next;
       });
   }
@@ -390,6 +391,7 @@
         var currentShares = document.getElementById("shares");
         if (nextShares && currentShares) {
           currentShares.replaceWith(nextShares);
+          syncScrollableLists();
         }
         var oldDialog = document.getElementById("share-dialog");
         if (oldDialog) {
@@ -645,6 +647,23 @@
       }, 1500);
     });
   }
+  // 列表行数少时不需要滚动容器，去掉 is-scrollable 让按钮上方的气泡可以正常溢出显示；
+  // 只有内容确实超出高度时才启用内部滚动与顶部预留空间。
+  function syncScrollableLists() {
+    var lists = document.querySelectorAll(".repo-list, .share-list, .visit-list");
+    for (var i = 0; i < lists.length; i++) {
+      var list = lists[i];
+      list.classList.add("is-scrollable");
+      if (list.scrollHeight <= list.clientHeight + 1) {
+        list.classList.remove("is-scrollable");
+      }
+    }
+  }
+
+  syncScrollableLists();
+  window.addEventListener("resize", syncScrollableLists);
+  window.addEventListener("load", syncScrollableLists);
+
   // 提交页左侧文件树：滚动 diff 时高亮当前文件。
   var commitTree = document.querySelector(".commit-tree");
   if (commitTree) {

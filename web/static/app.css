@@ -2081,10 +2081,11 @@ a.diff-file-path:hover {
   flex-direction: column;
 }
 
-/* 仓库、分享链接与访客记录过多时在列表内部滚动，避免把整页撑得过长。 */
-.repo-list,
-.share-list,
-.visit-list {
+/* 列表内容确实超出高度时（由 app.js 加上 is-scrollable）才在内部滚动，
+   行数少时不产生滚动容器，避免按钮上方的气泡被裁掉。 */
+.repo-list.is-scrollable,
+.share-list.is-scrollable,
+.visit-list.is-scrollable {
   max-height: 420px;
   overflow-y: auto;
   overflow-x: hidden;
@@ -2093,35 +2094,49 @@ a.diff-file-path:hover {
   scrollbar-color: var(--border) transparent;
 }
 
-.repo-list::-webkit-scrollbar,
-.share-list::-webkit-scrollbar,
-.visit-list::-webkit-scrollbar {
+/* 滚动时顶部预留气泡高度，避免第一行操作按钮的上方提示被裁掉。 */
+.repo-list.is-scrollable {
+  padding-top: 14px;
+}
+
+.share-list.is-scrollable {
+  padding-top: 12px;
+}
+
+.visit-list.is-scrollable {
+  padding-top: 22px;
+  margin-top: -12px;
+}
+
+.repo-list.is-scrollable::-webkit-scrollbar,
+.share-list.is-scrollable::-webkit-scrollbar,
+.visit-list.is-scrollable::-webkit-scrollbar {
   width: 8px;
 }
 
-.repo-list::-webkit-scrollbar-track,
-.share-list::-webkit-scrollbar-track,
-.visit-list::-webkit-scrollbar-track {
+.repo-list.is-scrollable::-webkit-scrollbar-track,
+.share-list.is-scrollable::-webkit-scrollbar-track,
+.visit-list.is-scrollable::-webkit-scrollbar-track {
   background: transparent;
 }
 
-.repo-list::-webkit-scrollbar-thumb,
-.share-list::-webkit-scrollbar-thumb,
-.visit-list::-webkit-scrollbar-thumb {
+.repo-list.is-scrollable::-webkit-scrollbar-thumb,
+.share-list.is-scrollable::-webkit-scrollbar-thumb,
+.visit-list.is-scrollable::-webkit-scrollbar-thumb {
   border-radius: 4px;
   background: var(--border);
 }
 
-.repo-list::-webkit-scrollbar-thumb:hover,
-.share-list::-webkit-scrollbar-thumb:hover,
-.visit-list::-webkit-scrollbar-thumb:hover {
+.repo-list.is-scrollable::-webkit-scrollbar-thumb:hover,
+.share-list.is-scrollable::-webkit-scrollbar-thumb:hover,
+.visit-list.is-scrollable::-webkit-scrollbar-thumb:hover {
   background: var(--muted);
 }
 
-/* 操作列的悬浮提示向右对齐，避免伸出列表右边界撑出横向滚动条。 */
-.repo-list .btn--quiet::after,
-.share-row__actions .btn--quiet::after,
-.visit-row__actions .btn--quiet::after {
+/* 最右侧按钮的提示向右对齐，避免伸出滚动列表的右边界被裁切。 */
+.repo-list.is-scrollable .btn--quiet::after,
+.share-list.is-scrollable .share-row__actions > *:last-child .btn--quiet::after,
+.visit-list.is-scrollable .visit-row__actions .btn--quiet::after {
   left: auto;
   right: 0;
   transform: none;
@@ -2190,13 +2205,6 @@ a.diff-file-path:hover {
   align-items: center;
   gap: 4px;
   flex-shrink: 0;
-}
-
-/* 最右侧按钮的提示向左对齐，避免超出面板边缘。 */
-.share-row__actions > *:last-child .btn--quiet::after {
-  left: auto;
-  right: 0;
-  transform: none;
 }
 
 /* 「⋯」下拉菜单，用原生 details 实现，无需额外状态管理。 */
