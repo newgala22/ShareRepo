@@ -1,16 +1,16 @@
 # ShareRepo
 
-ShareRepo 是一个自托管的轻量代码分享服务：用熟悉的 `git push` 上传私有仓库，再把仓库变成一条随时可撤销、可选密码与有效期的只读链接。
+ShareRepo 是一个自托管的Git仓库分享服务：用熟悉的 `git push` 上传私有仓库，把仓库变成一条随时可撤销、可选密码与有效期的只读链接。
 
-面向的场景很简单——临时把某个仓库交给同事、客户或面试官看，又不想把整个项目搬到 GitHub，也不想给对方开账号。收链接的人无需注册，打开即可浏览文件树、代码、commit 历史与 diff；你随时可以撤销分享或让它到期自动失效。
+面向的场景很简单——临时把某个仓库交给同事、客户或面试官看，又不想把整个项目公开到GitHub，收到链接的人无需注册，打开即可浏览文件树、代码、commit 历史与 diff；你随时可以撤销分享或让它到期自动失效。
 
 ## 功能特性
 
 - **Git 推送**：完整的 Git Smart HTTP 协议实现，`git push` / `git clone` 与日常使用 GitHub 无差别，仅仓库所有者可推送。
 - **推送令牌**：在「设置」中生成 `srp_` 前缀令牌，作为 Basic Auth 的密码使用，数据库只保存 SHA-256 哈希，可随时吊销。
 - **只读浏览**：目录树、文件内容、行号、语法高亮、Markdown 渲染（含根目录 README）、commit 列表与逐文件 diff。
-- **分享链接**：地址与 GitHub 一致（`/用户名/仓库名`），支持独立访问密码、自定义有效期（1–3650 天）、随时撤销与恢复。
-- **访客记录**：记录访问时间、IP 归属地（省级/国家）、浏览器与系统；同一分享同一 IP 在 3 分钟窗口内的重复访问只计一次。
+- **分享链接**：地址与 GitHub 一致（`/用户名/仓库名`），支持独立访问密码、自定义有效期、随时撤销与恢复。
+- **访客记录**：记录访问时间、IP、浏览器与系统；同一分享同一 IP 在 3 分钟窗口内的重复访问只计一次。
 - **账号体系**：邮箱 + 密码注册登录，也可接入 GitHub OAuth；同邮箱会自动绑定到已有账号。
 - **仓库管理**：创建、重命名、删除仓库，维护描述与主页地址，列表中一目了然看到分享状态。
 - **界面体验**：GitHub 风格布局、浅色/深色主题切换、基于 fetch 的无刷新导航与弹窗。
@@ -71,7 +71,7 @@ go build ./cmd/sharerepo
 | `SHAREREPO_TRUST_PROXY` | `true` | 是否信任 `X-Forwarded-For` / `X-Real-IP`；端口直接暴露公网时应设为 `false` |
 | `SHAREREPO_DEV` | `false` | 前端开发模式，从 `web/` 目录实时读取模板与静态资源 |
 
-生成密钥：
+可以使用以下命令生成`SHAREREPO_SECRET` （密钥）：
 
 ```bash
 openssl rand -hex 32
@@ -173,7 +173,7 @@ web/
   repo_view.go      代码浏览与 commit/diff 渲染
   share.go          分享创建、密码校验、Cookie 签名
   visit.go          访客记录与统计
-  git.go            Git Smart HTTP → git http-backend 桥接
+  git.go            git clone/push 使用 Smart HTTP 协议桥接（转发给 git http-backend）
   oauth.go          GitHub OAuth
   render.go         模板渲染、Markdown 清洗、静态资源嵌入
   templates/        Go 模板
@@ -187,7 +187,7 @@ deploy/             Caddyfile 与 systemd unit
 - 推送令牌仅存 SHA-256 哈希，明文只在创建时展示一次；仅仓库所有者可推送。
 - Markdown 渲染结果经 `bluemonday` 清洗，避免 XSS。
 - 所有未登录访问统一重定向到登录页，非所有者访问他人仓库返回 404。
-- GitHub OAuth 使用 `state` 校验，仅接受已验证邮箱。
+- GitHub OAuth 使用 `state` 参数防范登录 CSRF，且仅以已验证邮箱作为账号绑定依据。
 - 控制台的写操作（仓库、分享、令牌等）均校验 CSRF Token。
 
 ## 已知限制
@@ -195,7 +195,6 @@ deploy/             Caddyfile 与 systemd unit
 - 分支名含斜杠（如 `feature/x`）暂不支持，因为 `ref` 占用单个路径段。
 - 合并提交（merge commit）不展示 diff，仅显示提示信息。
 - 超过 1MB 的文件不做内联预览，只提供下载；原始文件访问上限 50MB。
-- commit 列表每页 25 条。
 - 访客记录依赖反向代理传入的真实 IP，`SHAREREPO_TRUST_PROXY` 配错会导致归属地统计失真。
 
 ## 开发
