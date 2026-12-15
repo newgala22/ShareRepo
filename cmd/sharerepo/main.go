@@ -21,6 +21,8 @@ import (
 // main 加载配置、打开数据库与仓库存储，启动 HTTP 服务，并在收到 SIGINT/SIGTERM 时优雅退出。
 func main() {
 	cfg := config.Load()
+	// 容器内默认时区是 UTC，这里统一改成配置的时区，保证访客时间、分享有效期等按本地时间展示与计算。
+	time.Local = cfg.Location
 
 	if cfg.EnvFile != "" {
 		slog.Info("loaded env file", "path", cfg.EnvFile)

@@ -2,8 +2,10 @@
 package config
 
 import (
+	"log/slog"
 	"os"
 	"strings"
+	"time"
 )
 
 type Config struct {
@@ -16,6 +18,8 @@ type Config struct {
 	GitHubClientSecret string
 	SessionSecure      bool
 	TrustProxy         bool
+	// Location 是展示时间使用的时区。容器默认是 UTC，不显式指定会让访客时间比本地时间少 8 小时。
+	Location *time.Location
 	// Dev 为前端开发模式：模板与静态资源从 web/ 目录实时读取，改 HTML/CSS 无需重新编译。
 	Dev bool
 	// EnvFile 是本次启动实际加载的 .env 路径，未加载时为空。
@@ -38,6 +42,7 @@ func Load() Config {
 		GitHubClientSecret: os.Getenv("SHAREREPO_GITHUB_CLIENT_SECRET"),
 		SessionSecure:      strings.HasPrefix(base, "https://"),
 		TrustProxy:         getenvBool("SHAREREPO_TRUST_PROXY", true),
+		Location:           loadLocation(getenv("SHAREREPO_TIMEZONE", "Asia/Shanghai")),
 		Dev:                getenvBool("SHAREREPO_DEV", false),
 		EnvFile:            envFile,
 	}
@@ -48,6 +53,16 @@ func getenv(key, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+// loadLocation 解析 IANA 时区名；无法解析时退回系统本地时区，避免因配置错误导致启动失败。
+func loadLocation(name string) *time.Location {
+	loc, err := time.LoadLocation(strings.TrimSpace(name))
+	if err != nil {
+		slog.Warn("invalid timezone, fallback to system local", "timezone", name, "err", err)
+		return time.Local
+	}
+	return loc
 }
 
 // getenvBool 解析布尔型环境变量；留空或无法识别时使用默认值。

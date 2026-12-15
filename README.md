@@ -69,6 +69,7 @@ go build ./cmd/sharerepo
 | `SHAREREPO_GITHUB_CLIENT_ID` | 空 | GitHub OAuth App 的 Client ID，不使用 GitHub 登录可留空 |
 | `SHAREREPO_GITHUB_CLIENT_SECRET` | 空 | GitHub OAuth App 的 Client Secret |
 | `SHAREREPO_TRUST_PROXY` | `true` | 是否信任 `X-Forwarded-For` / `X-Real-IP`；端口直接暴露公网时应设为 `false` |
+| `SHAREREPO_TIMEZONE` | `Asia/Shanghai` | 展示时间使用的时区（IANA 时区名）；填写非法值时会回退到系统时区 |
 | `SHAREREPO_DEV` | `false` | 前端开发模式，从 `web/` 目录实时读取模板与静态资源 |
 
 可以使用以下命令生成`SHAREREPO_SECRET` （密钥）：
