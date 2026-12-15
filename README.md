@@ -4,6 +4,9 @@ ShareRepo 是一个自托管的Git仓库分享服务：用熟悉的 `git push` �
 
 面向的场景很简单——临时把某个仓库交给同事、客户或面试官看，又不想把整个项目公开到GitHub，收到链接的人无需注册，打开即可浏览文件树、代码、commit 历史与 diff；你随时可以撤销分享或让它到期自动失效。
 
+示例截图：  
+![ShareRepo 界面预览](assets/images/sharerepo-demo.png)
+
 ## 功能特性
 
 - **Git 推送**：完整的 Git Smart HTTP 协议实现，`git push` / `git clone` 与日常使用 GitHub 无差别，仅仓库所有者可推送。
