@@ -125,7 +125,7 @@ cp .env.example .env         # 修改域名、BASE_URL、SECRET
 docker compose up -d --build
 ```
 
-- 仓库与数据库持久化在宿主机 `/srv/sharerepo-data`，容器重建不丢数据。
+- 仓库与数据库持久化在 Docker 命名卷 `sharerepo-data`，容器重建不丢数据
 - 应用只绑定 `127.0.0.1:8080`，公网流量统一走 Caddy（`deploy/Caddyfile.docker`），由 Caddy 负责自动 HTTPS、压缩、512MB 请求体上限，并关闭响应缓冲以免阻塞 git 推送。
 
 ### systemd + Caddy
