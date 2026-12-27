@@ -188,7 +188,6 @@
   {{end}}
 </section>
 
-{{if .Shares}}
 <dialog class="dialog" id="expiry-dialog" aria-labelledby="expiry-dialog-title">
   <form method="post" data-expiry-form>
     <input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -204,7 +203,6 @@
     </div>
   </form>
 </dialog>
-{{end}}
 
 <dialog class="dialog" id="confirm-dialog" aria-labelledby="confirm-dialog-title">
   <h2 id="confirm-dialog-title">删除分享链接</h2>

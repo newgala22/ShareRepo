@@ -292,6 +292,11 @@
       if (!res) {
         return;
       }
+      // 刷新分享列表时会复用弹窗，恢复按钮以便下次保存。
+      var btn = form.querySelector('button[type="submit"]');
+      if (btn) {
+        btn.disabled = false;
+      }
       var dialog = document.getElementById("expiry-dialog");
       if (dialog) {
         dialog.close();
