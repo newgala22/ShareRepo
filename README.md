@@ -126,6 +126,7 @@ docker compose up -d --build
 ```
 
 - 仓库与数据库持久化在 Docker 命名卷 `sharerepo-data`，容器重建不丢数据
+- 两个服务均配置 `restart: always`；只要 Docker 服务开机自启（`systemctl enable docker`），系统重启后容器会自动拉起，无需手动执行 `docker compose up`
 - 应用只绑定 `127.0.0.1:8080`，公网流量统一走 Caddy（`deploy/Caddyfile.docker`），由 Caddy 负责自动 HTTPS、压缩、512MB 请求体上限，并关闭响应缓冲以免阻塞 git 推送。
 
 ### systemd + Caddy
