@@ -6,6 +6,8 @@ ShareRepo 是一个自托管的Git仓库分享服务：用熟悉的 `git push` �
 
 示例截图：  
 ![ShareRepo 界面预览](assets/images/sharerepo-demo.png)
+示例站点: https://sharerepo.cloud/gala-22/sharerepo/  
+(为节省服务器资源，中国时间凌晨1点-7点，示例站为关闭状态)
 
 ## 功能特性
 
